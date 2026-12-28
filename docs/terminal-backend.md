@@ -111,12 +111,14 @@ than stealing the shell's terminal. Shell-managed jobs inside fish remain fish's
 responsibility. Stop notifications are observed without stealing child exit status
 from pkg/pty. Uncatchable SIGSTOP/SIGKILL cannot provide pre-stop cleanup.
 
-A small session-leader supervisor runs the actual command in a separate foreground
-process group, with a pipe gate preventing reads before foreground ownership is
-assigned. This keeps the command group non-orphaned, so Linux honors an older
-Neovim's SIGTSTP. The supervisor reaps the command, preserves its exit-code/signal
-convention, and relays stop notifications to the wrapper. Executable validation
-happens before any terminal takeover; argument bytes are not interpreted by a shell.
+On macOS, command mode spawns the actual command directly, leaving one lolblood
+wrapper process. On other targets, a small session-leader supervisor runs the
+actual command in a separate foreground process group, with a pipe gate preventing
+reads before foreground ownership is assigned. This keeps the command group
+non-orphaned, so Linux honors an older Neovim's SIGTSTP. The supervisor reaps the
+command, preserves its exit-code/signal convention, and relays stop notifications
+to the wrapper. Executable validation happens before any terminal takeover;
+argument bytes are not interpreted by a shell.
 
 After the final pending output is processed, shutdown allows 1.5 seconds of
 settling and a 0.75-second fade, measured with the monotonic clock. Dropped frames

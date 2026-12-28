@@ -521,6 +521,38 @@ os.write(1, b'Q')
         self.assertEqual((self.cwd / "backend").read_bytes(),
                           b"\x1bP>|lolblood(libghostty-vt 1.1.0)\x1b\\")
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS uses direct PTY spawning")
+    def test_macos_command_mode_has_one_wrapper_process(self):
+        source = r"""
+import os, tty
+from pathlib import Path
+tty.setraw(0)
+Path('ready').write_text('yes')
+assert os.read(0, 1) == b'q'
+"""
+        pipe = self.python(source)
+        pipe.until(lambda: (self.cwd / "ready").exists(), "child did not start")
+        snapshot = subprocess.check_output(["ps", "-axo", "pid=,ppid="], text=True)
+        parents = {}
+        for line in snapshot.splitlines():
+            fields = line.split()
+            if len(fields) == 2:
+                pid, ppid = map(int, fields)
+                parents[pid] = ppid
+        descendants = {pipe.pid}
+        changed = True
+        while changed:
+            changed = False
+            for pid, ppid in parents.items():
+                if pid not in descendants and ppid in descendants:
+                    descendants.add(pid)
+                    changed = True
+        # The direct child is the hosted Python process. A second lolblood
+        # supervisor would make this three processes rather than two.
+        self.assertEqual(len(descendants), 2, descendants)
+        pipe.type(b"q")
+        pipe.finish()
+
     def test_shutdown_fade_does_not_restart_after_a_rendering_pause(self):
         source = r"""
 import os, tty

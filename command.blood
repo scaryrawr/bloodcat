@@ -67,12 +67,21 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { vt.Native, Input
         std.sys.Stdio.eprintln("lolblood: could not launch ${command[0]}: executable not found or not permitted")
         return checked.to_u8()
     }
-    let executable: str = std.os.self_path() catch { std.os.Errno { .. } => {
-        std.sys.Stdio.eprintln("lolblood: could not find the session supervisor executable")
-        return 126
-    } }
-    let args: Vec<str> = ["--lolblood-pty-session"]
-    for arg in command { args.push(arg.clone()) }
+    // macOS can use the direct PTY path. Other targets retain the session-leader
+    // supervisor, whose presence keeps the command's process group non-orphaned
+    // for job control (notably Linux SIGTSTP behavior).
+    let direct: bool = std.os.macos()
+    let executable: str = if direct {
+        command[0].clone()
+    } else {
+        std.os.self_path() catch { std.os.Errno { .. } => {
+            std.sys.Stdio.eprintln("lolblood: could not find the session supervisor executable")
+            return 126
+        } }
+    }
+    let args: Vec<str> = if direct { [] } else { ["--lolblood-pty-session"] }
+    let first: u64 = if direct { 1 } else { 0 }
+    for i in first..command.len() { args.push(command[i].clone()) }
     let spawn: pty.SpawnOptions = pty.SpawnOptions.new(command_size(size))
     spawn.env = .Overlay {
         set: [("TERM", "xterm-256color"), ("TERM_PROGRAM", "lolblood"), ("COLORTERM", "truecolor")],

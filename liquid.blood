@@ -510,10 +510,25 @@ pub fn Liquid.ambient(mut l: Liquid) {
     }
 }
 
+/// `tanh` is expensive in the shading inner loop. For small arguments this
+/// ninth-order Taylor polynomial is within 2.1e-9 of libm; larger arguments
+/// retain the standard library's full-range implementation.
+priv fn fast_tanh(x: f64) -> f64 {
+    if std.f64.abs(x) < 0.25 {
+        let x2: f64 = x * x
+        return x * (1.0 + x2 * (-1.0 / 3.0 + x2 * (2.0 / 15.0 + x2 * (-17.0 / 315.0 + x2 * (62.0 / 2835.0)))))
+    }
+    std.f64.tanh(x)
+}
+
 /// A slope after the gain, saturated and squashed toward flat when faint.
 priv fn slope_response(u: f64) -> f64 {
+    // Exact zero slopes need no response calculation at all.
+    if u == 0.0 {
+        return 0.0
+    }
     let a: f64 = std.f64.abs(u) * SHADE_SOFT
-    std.f64.tanh(u) * (if a < 1.0 { a } else { 1.0 })
+    fast_tanh(u) * (if a < 1.0 { a } else { 1.0 })
 }
 
 /// Shade the surface into `out` (`w * h` packed `0xRRGGBB`, row-major, no
@@ -542,8 +557,9 @@ pub fn Liquid.shade(mut l: Liquid, alpha: f64, mut out: Vec<u32>) {
             let glint_lin: f64 = std.f64.clamp((toward - HALF_Z) / glint_span, 0.0, 1.0)
             let glint: f64 = glint_lin * glint_lin * glint_lin
             let hh: f64 = l.height[i]
+            let height_response: f64 = if hh == 0.0 { 0.0 } else { fast_tanh(hh * SHADE_HEIGHT_SCALE) }
             let at: u64 = y * l.w + x
-            let tone: f64 = 0.5 + SHADE_TONE * (diffuse - 1.0) + SHADE_HEIGHT * std.f64.tanh(hh * SHADE_HEIGHT_SCALE) + SHADE_GLINT * glint - l.vignette[at]
+            let tone: f64 = 0.5 + SHADE_TONE * (diffuse - 1.0) + SHADE_HEIGHT * height_response + SHADE_GLINT * glint - l.vignette[at]
             let want: f64 = std.f64.clamp(tone, 0.0, 1.0) * top
             let had: u64 = l.hold[at].to_u64()
             let step: u64 = if std.f64.abs(want - had.to_f64()) < SHADE_HOLD { had } else { (want + 0.5).to_u64() }
