@@ -1,0 +1,380 @@
+/// Owned Blood interface to the pinned libghostty-vt C adapter.
+namespace vt
+
+@repr(transparent)
+@derive(Copy)
+priv struct Handle { priv raw: u64 }
+
+pub extern service Native {
+    fn create(rows: u32, cols: u32) -> u64 = "lolblood_vt_new"
+    fn free(handle: Handle) = "lolblood_vt_free"
+    fn write(handle: Handle, bytes: [u8]) = "lolblood_vt_write"
+    fn failed(handle: Handle) -> i32 = "lolblood_vt_failed"
+    fn modes(handle: Handle) -> u64 = "lolblood_vt_modes"
+    fn cursor(handle: Handle) -> u64 = "lolblood_vt_cursor"
+    fn cursor_color(handle: Handle) -> u32 = "lolblood_vt_cursor_color"
+    fn link(handle: Handle, id: u32, mut out: [u8]) -> u64 = "lolblood_vt_link"
+    fn cells(handle: Handle, mut out: [Cell]) = "lolblood_vt_cells"
+    fn cell(handle: Handle, row: u32, col: u32) -> Cell = "lolblood_vt_cell"
+    fn grapheme(handle: Handle, row: u32, col: u32, mut out: [u32]) -> u64 = "lolblood_vt_grapheme"
+    fn events_len(handle: Handle) -> u64 = "lolblood_vt_events_len"
+    fn events(handle: Handle, mut out: [u8]) = "lolblood_vt_events"
+    fn resize(handle: Handle, rows: u32, cols: u32) = "lolblood_vt_resize"
+    fn profile(handle: Handle, mask: u64) = "lolblood_vt_profile"
+    fn history(handle: Handle, bytes: u64, lines: u64) = "lolblood_vt_history"
+    fn scroll(handle: Handle, kind: u32, delta: i64) = "lolblood_vt_scroll"
+    fn scroll_offset(handle: Handle) -> u64 = "lolblood_vt_scroll_offset"
+    fn select(handle: Handle, row1: u32, col1: u32, row2: u32, col2: u32) = "lolblood_vt_select"
+    fn clear_selection(handle: Handle) = "lolblood_vt_clear_selection"
+    fn copy(handle: Handle, mut out: [u8]) -> u64 = "lolblood_vt_copy"
+}
+
+/// A terminal is linear: its native allocations must be released exactly once.
+pub linear struct Terminal {
+    priv handle: Handle,
+    pub rows: u64,
+    pub cols: u64,
+}
+
+pub fn Terminal.new(rows: u64, cols: u64) -> Terminal needs { Native } {
+    assert rows > 0 && rows <= 1024 && cols > 0 && cols <= 1024
+    let raw: u64 = Native.create(rows.to_u32(), cols.to_u32())
+    assert raw != 0
+    Terminal { handle: Handle { raw }, rows, cols }
+}
+
+pub fn Terminal.close(move t: Terminal) needs { Native } {
+    let Terminal { handle, .. } = move t
+    Native.free(handle)
+}
+
+priv fn Terminal.check(t: Terminal) needs { Native } {
+    assert Native.failed(t.handle) == 0
+}
+
+pub fn Terminal.feed(mut t: Terminal, bytes: [u8]) needs { Native } {
+    Native.write(t.handle, bytes)
+    t.check()
+}
+
+pub fn Terminal.feed_str(mut t: Terminal, text: str) needs { Native } { t.feed(text[0..text.len()]) }
+
+pub fn Terminal.profile(mut t: Terminal, mask: u64) needs { Native } { Native.profile(t.handle, mask) }
+
+pub fn Terminal.enable_history(mut t: Terminal) needs { Native } {
+    Native.history(t.handle, 8388608, 10000)
+    t.check()
+}
+pub fn Terminal.scroll(mut t: Terminal, kind: u32, delta: i64) needs { Native } {
+    Native.scroll(t.handle, kind, delta)
+    t.check()
+}
+pub fn Terminal.scroll_offset(t: Terminal) -> u64 needs { Native } { Native.scroll_offset(t.handle) }
+pub fn Terminal.select(mut t: Terminal, row1: u32, col1: u32, row2: u32, col2: u32) needs { Native } {
+    Native.select(t.handle, row1, col1, row2, col2)
+    t.check()
+}
+pub fn Terminal.clear_selection(mut t: Terminal) needs { Native } { Native.clear_selection(t.handle) }
+pub fn Terminal.copy_selection(t: Terminal) -> str needs { Native } {
+    let empty: [u8; 0] = []
+    let n: u64 = Native.copy(t.handle, mut empty)
+    let bytes: Vec<u8> = Vec.filled(n, 0)
+    let buffer: [u8] = bytes.items.slice_mut(0, n)
+    assert Native.copy(t.handle, mut buffer) == n
+    t.check()
+    std.text.from_utf8_slice(bytes) ?? ""
+}
+
+pub fn Terminal.resize(mut t: Terminal, rows: u64, cols: u64) needs { Native } {
+    assert rows > 0 && rows <= 1024 && cols > 0 && cols <= 1024
+    Native.resize(t.handle, rows.to_u32(), cols.to_u32())
+    t.check()
+    t.rows = rows
+    t.cols = cols
+}
+
+/// Stable adapter ABI, not Ghostty's internal packed-cell layout.
+@repr(C)
+@derive(Copy)
+pub struct Cell {
+    pub cp: u32,
+    pub fg: u32,
+    pub bg: u32,
+    pub attrs: u16,
+    pub width: u8,
+    pub cluster: u8,
+    pub underline: u32 = std.u32.MAX,
+    pub link: u32 = 0,
+}
+
+pub const ATTR_BOLD: u16 = 1
+
+pub fn Cell.blank() -> Cell {
+    Cell { cp: 0, fg: std.u32.MAX, bg: std.u32.MAX, attrs: 0, width: 1, cluster: 0 }
+}
+
+/// One FFI call per frame, rather than one per cell/style/property.
+pub fn Terminal.cells(t: Terminal) -> Vec<Cell> needs { Native } {
+    let cells: Vec<Cell> = Vec.filled(t.rows * t.cols, Cell.blank())
+    let out: [Cell] = cells.items.slice_mut(0, cells.len())
+    Native.cells(t.handle, mut out)
+    t.check()
+    cells
+}
+
+pub fn Terminal.grapheme_at(t: Terminal, row: u64, col: u64) -> str needs { Native } {
+    assert row < t.rows && col < t.cols
+    let empty: Vec<u32> = []
+    let empty_out: [u32] = empty.items.slice_mut(0, 0)
+    let n: u64 = Native.grapheme(t.handle, row.to_u32(), col.to_u32(), mut empty_out)
+    let points: Vec<u32> = Vec.filled(n, 0)
+    let out: [u32] = points.items.slice_mut(0, n)
+    let copied: u64 = Native.grapheme(t.handle, row.to_u32(), col.to_u32(), mut out)
+    t.check()
+    assert copied == n
+    let text: str = ""
+    for cp in points { std.text.push_char(mut text, std.text.Char(cp)) }
+    text
+}
+
+pub fn Terminal.hyperlink(t: Terminal, id: u32) -> str needs { Native } {
+    let empty: [u8; 0] = []
+    let n: u64 = Native.link(t.handle, id, mut empty)
+    let bytes: Vec<u8> = Vec.filled(n, 0)
+    let buffer: [u8] = bytes.items.slice_mut(0, n)
+    assert Native.link(t.handle, id, mut buffer) == n
+    std.text.from_utf8_slice(bytes) ?? ""
+}
+
+@derive(Copy)
+pub struct Cursor {
+    pub row: u64,
+    pub col: u64,
+    pub visible: bool,
+    pub shape: u8 = 0,
+    pub color: u32 = std.u32.MAX,
+}
+
+pub fn Terminal.cursor(t: Terminal) -> Cursor needs { Native } {
+    let bits: u64 = Native.cursor(t.handle)
+    t.check()
+    let color: u32 = Native.cursor_color(t.handle)
+    t.check()
+    Cursor { row: (bits >> 16) & 65535, col: bits & 65535, visible: (bits & (1 << 32)) != 0, shape: ((bits >> 33) & 7).to_u8(), color }
+}
+
+@derive(Copy, Eq)
+pub enum MouseTracking { None, X10, Normal, Button, Any }
+@derive(Copy, Eq)
+pub enum MouseEncoding { X10, Utf8, Sgr, Urxvt, SgrPixel }
+@derive(Copy, Eq)
+pub enum ModifyOtherKeys { Off, Other, All }
+
+@derive(Copy)
+pub struct Modes {
+    priv tracking: u8 = 0,
+    priv encoding: u8 = 0,
+    pub mouse_tracking: MouseTracking = .None,
+    pub mouse_encoding: MouseEncoding = .X10,
+    pub app_cursor: bool = false,
+    pub app_keypad: bool = false,
+    pub focus_events: bool = false,
+    pub bracketed_paste: bool = false,
+    pub sync_output: bool = false,
+    pub in_band_resize: bool = false,
+    pub newline_mode: bool = false,
+    pub cursor_visible: bool = true,
+    pub autowrap: bool = true,
+    pub modify_other_keys: ModifyOtherKeys = .Off,
+}
+
+pub fn Modes.default() -> Modes { Modes {} }
+
+priv fn tracking_bit(mode: u64) -> u8 {
+    match mode { 9 => 1, 1000 => 2, 1002 => 4, 1003 => 8, _ => 0 }
+}
+priv fn encoding_bit(mode: u64) -> u8 {
+    match mode { 1005 => 1, 1006 => 2, 1015 => 4, 1016 => 8, _ => 0 }
+}
+pub fn Modes.has_mouse_tracking_bit(m: Modes, mode: u64) -> bool { (m.tracking & tracking_bit(mode)) != 0 }
+pub fn Modes.has_mouse_encoding_bit(m: Modes, mode: u64) -> bool { (m.encoding & encoding_bit(mode)) != 0 }
+pub fn Modes.set_mouse_tracking_bit(mut m: Modes, mode: u64, on: bool) {
+    let bit: u8 = tracking_bit(mode)
+    m.tracking = if on { m.tracking | bit } else { m.tracking & ~bit }
+    m.mouse_tracking = if (m.tracking & 8) != 0 { .Any } else if (m.tracking & 4) != 0 { .Button } else if (m.tracking & 2) != 0 { .Normal } else if (m.tracking & 1) != 0 { .X10 } else { .None }
+}
+pub fn Modes.set_mouse_encoding_bit(mut m: Modes, mode: u64, on: bool) {
+    let bit: u8 = encoding_bit(mode)
+    m.encoding = if on { m.encoding | bit } else { m.encoding & ~bit }
+    m.mouse_encoding = if (m.encoding & 8) != 0 { .SgrPixel } else if (m.encoding & 2) != 0 { .Sgr } else if (m.encoding & 4) != 0 { .Urxvt } else if (m.encoding & 1) != 0 { .Utf8 } else { .X10 }
+}
+
+priv fn Terminal.mode_bits(t: Terminal) -> u64 needs { Native } {
+    let bits: u64 = Native.modes(t.handle)
+    t.check()
+    bits
+}
+
+pub fn Terminal.modes(t: Terminal) -> Modes needs { Native } {
+    let b: u64 = t.mode_bits()
+    let m: Modes = Modes.default()
+    let tracking_modes: [u64; 4] = [9, 1000, 1002, 1003]
+    let encoding_modes: [u64; 4] = [1005, 1006, 1015, 1016]
+    for mode in tracking_modes { m.set_mouse_tracking_bit(mode, (b & tracking_bit(mode).to_u64()) != 0) }
+    for mode in encoding_modes { m.set_mouse_encoding_bit(mode, ((b >> 4) & encoding_bit(mode).to_u64()) != 0) }
+    m.app_cursor = (b & (1 << 8)) != 0
+    m.app_keypad = (b & (1 << 9)) != 0
+    m.focus_events = (b & (1 << 10)) != 0
+    m.bracketed_paste = (b & (1 << 11)) != 0
+    m.sync_output = (b & (1 << 12)) != 0
+    m.in_band_resize = (b & (1 << 13)) != 0
+    m.newline_mode = (b & (1 << 14)) != 0
+    m.cursor_visible = (b & (1 << 15)) != 0
+    m.autowrap = (b & (1 << 16)) != 0
+    m.modify_other_keys = if (b & (1 << 17)) != 0 { .All } else { .Off }
+    m
+}
+
+pub fn Terminal.is_alt_screen(t: Terminal) -> bool needs { Native } { (t.mode_bits() & (1 << 32)) != 0 }
+
+@derive(Copy)
+pub struct KittyFlags { priv bits: u8 }
+pub fn KittyFlags.empty() -> KittyFlags { KittyFlags { bits: 0 } }
+pub fn KittyFlags.bits(f: KittyFlags) -> u8 { f.bits }
+pub fn Terminal.kitty_flags(t: Terminal) -> KittyFlags needs { Native } { KittyFlags { bits: ((t.mode_bits() >> 24) & 31).to_u8() } }
+
+pub enum Event {
+    Reply(std.bytes.Bytes),
+    Bell,
+    Title(str),
+    IconTitle(str),
+    Cwd(str),
+    PromptMark(PromptEvent),
+    OscExt(OscExtEvent),
+}
+@derive(Copy)
+pub enum PromptEvent {
+    PromptStart, CommandStart, CommandExecuted, CommandEnd { exit_code: Option<i64> },
+}
+@derive(Copy)
+pub enum ProgressState { Hidden, Normal, Error, Indeterminate, Paused }
+pub enum Iterm2Event { CurrentDir(str), Copy(str) }
+pub enum OscExtEvent {
+    Clipboard { selection: str, data: Option<std.bytes.Bytes> },
+    Notification { title: str, body: str },
+    Progress { state: ProgressState, progress: Option<u64> },
+    PointerShape(Option<str>),
+    Iterm2(Iterm2Event),
+}
+
+priv fn word(bytes: [u8], at: u64) -> u64 {
+    bytes[at].to_u64() | (bytes[at + 1].to_u64() << 8) | (bytes[at + 2].to_u64() << 16) | (bytes[at + 3].to_u64() << 24)
+}
+
+pub fn Terminal.drain_events(mut t: Terminal, mut out: Vec<Event>) needs { Native } {
+    out.clear()
+    let n: u64 = Native.events_len(t.handle)
+    let bytes: Vec<u8> = Vec.filled(n, 0)
+    let buffer: [u8] = bytes.items.slice_mut(0, n)
+    Native.events(t.handle, mut buffer)
+    t.check()
+    let at: u64 = 0
+    while at < n {
+        assert n - at >= 8
+        let kind: u64 = word(bytes, at)
+        let len: u64 = word(bytes, at + 4)
+        at += 8
+        assert len <= n - at
+        let payload: [u8] = bytes[at..at + len]
+        match kind {
+            1 => {
+                let reply: std.bytes.Bytes = std.bytes.Bytes.new()
+                reply.push_bytes(payload)
+                out.push(.Reply(move reply))
+            },
+            2 => out.push(.Bell),
+            3 => decode_osc(std.text.from_utf8_slice(payload) ?? "", mut out),
+            _ => assert false,
+        }
+        at += len
+    }
+}
+
+priv fn valid_base64(text: str) -> bool {
+    let padding: u64 = 0
+    for i in 0..text.len() {
+        let b: u8 = text.byte(i)
+        if b == '=' {
+            padding += 1
+            if padding > 2 { return false }
+        } else if padding != 0 || !((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '+' || b == '/') {
+            return false
+        }
+    }
+    text.len() % 4 == 0
+}
+
+/// Payload decoding only. Framing and sequence validation belong to Ghostty.
+priv fn decode_osc(text: str, mut out: Vec<Event>) {
+    let sep: u64 = text.find(";") ?? text.len()
+    if sep == text.len() { return }
+    let command: str = text[0..sep]
+    let body: str = text[sep + 1..text.len()].clone()
+    match command {
+        "0" => { out.push(.Title(body.clone())); out.push(.IconTitle(body.clone())) },
+        "1" => out.push(.IconTitle(body.clone())),
+        "2" => out.push(.Title(body.clone())),
+        "7" => out.push(.Cwd(body.clone())),
+        "22" => out.push(.OscExt(.PointerShape(if body.is_empty() { .None } else { .Some(body.clone()) }))),
+        "52" => {
+            let split: u64 = body.find(";") ?? body.len()
+            if split == body.len() { return }
+            let selection: str = body[0..split].clone()
+            let data: str = body[split + 1..body.len()]
+            if data == "?" {
+                out.push(.OscExt(.Clipboard { selection, data: .None }))
+            } else if valid_base64(data) {
+                let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+                bytes.push_str(data)
+                out.push(.OscExt(.Clipboard { selection, data: .Some(move bytes) }))
+            }
+        },
+        "133" => {
+            let parts: Vec<str> = body.split(";")
+            match parts[0] {
+                "A" => out.push(.PromptMark(.PromptStart)),
+                "B" => out.push(.PromptMark(.CommandStart)),
+                "C" => out.push(.PromptMark(.CommandExecuted)),
+                "D" => {
+                    let code: Option<i64> = if parts.len() > 1 { (try std.num.parse_i64(parts[1])).ok() } else { .None }
+                    out.push(.PromptMark(.CommandEnd { exit_code: code }))
+                },
+                _ => {},
+            }
+        },
+        "9" => {
+            if body.starts_with("4;") {
+                let parts: Vec<str> = body.split(";")
+                let state: ProgressState = match parts[1] { "0" => .Hidden, "1" => .Normal, "2" => .Error, "3" => .Indeterminate, "4" => .Paused, _ => return }
+                let percent: Option<u64> = if parts.len() > 2 { (try std.num.parse_u64(parts[2])).ok() } else { .None }
+                out.push(.OscExt(.Progress { state, progress: percent }))
+            } else {
+                out.push(.OscExt(.Notification { title: "", body: body.clone() }))
+            }
+        },
+        "777" => {
+            if !body.starts_with("notify;") { return }
+            let rest: str = body[7..body.len()]
+            let split: u64 = rest.find(";") ?? rest.len()
+            if split < rest.len() { out.push(.OscExt(.Notification { title: rest[0..split].clone(), body: rest[split + 1..rest.len()].clone() })) }
+        },
+        "1337" => {
+            if body.starts_with("CurrentDir=") {
+                out.push(.OscExt(.Iterm2(.CurrentDir(body[11..body.len()].clone()))))
+            } else if body.starts_with("Copy=:") && valid_base64(body[6..body.len()]) {
+                out.push(.OscExt(.Iterm2(.Copy(body[6..body.len()].clone()))))
+            }
+        },
+        _ => {},
+    }
+}

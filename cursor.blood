@@ -1,0 +1,46 @@
+namespace lolblood
+
+/// Publish virtual cursor styling without leaking it back into the parent shell.
+pub struct CursorRelay {
+    pub original_shape: u8 = 0,
+    pub original_color: u32 = DEFAULT_COLOR,
+    priv shape: Option<u8> = .None,
+    priv color: Option<u32> = .None,
+}
+
+priv fn cursor_color(color: u32, mut out: std.bytes.Bytes) {
+    if color == DEFAULT_COLOR { out.push_str("\x1b]112\x1b\\") } else {
+        out.push_str("\x1b]12;rgb:")
+        let channels: [u32; 3] = [red_of(color), green_of(color), blue_of(color)]
+        for i in 0..3 {
+            if i != 0 { out.push_byte('/') }
+            let channel: u32 = channels[i]
+            let digits: str = "0123456789abcdef"
+            out.push_byte(digits.byte((channel >> 4).to_u64()))
+            out.push_byte(digits.byte((channel & 15).to_u64()))
+        }
+        out.push_str("\x1b\\")
+    }
+}
+
+pub fn CursorRelay.sync(mut r: CursorRelay, cursor: vt.Cursor, mut out: std.bytes.Bytes) {
+    if r.shape != .Some(cursor.shape) {
+        out.push_str("\x1b[${cursor.shape} q")
+        r.shape = .Some(cursor.shape)
+    }
+    if r.color != .Some(cursor.color) {
+        cursor_color(cursor.color, mut out)
+        r.color = .Some(cursor.color)
+    }
+}
+
+pub fn CursorRelay.close(mut r: CursorRelay, mut out: std.bytes.Bytes) {
+    if r.shape.is_some() {
+        out.push_str("\x1b[${r.original_shape} q")
+        r.shape = .None
+    }
+    if r.color.is_some() {
+        cursor_color(r.original_color, mut out)
+        r.color = .None
+    }
+}

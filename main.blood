@@ -250,12 +250,13 @@ priv fn passthrough() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
 /// The show: read the pipe whenever it has data, tick the engine at the frame
 /// rate, follow the window's size, and leave the terminal in order however it
 /// ends.
-priv fn run(opts: Options) -> u8 needs { std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, InputTty } fails { std.sys.IoError } {
+priv fn run(opts: Options) -> u8 needs { vt.Native, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, InputTty } fails { std.sys.IoError } {
     if !block_stdout() {
         std.sys.Stdio.eprintln("lolblood: could not make the terminal blocking; output may be cut short")
     }
     let size: Size = detect_size()
     let eng: Engine = Engine.new(size.rows, size.cols, opts)
+    defer Engine.dispose(move eng)
     let poller: std.sys.Poller = std.sys.Poll.open()?
     let pollable: bool = try {
         std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
@@ -328,32 +329,34 @@ priv fn run(opts: Options) -> u8 needs { std.sys.Stdio, std.sys.Env, std.os.Libc
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError } {
-    let cli: Cli = parse_args(std.os.args())
-    if cli.help {
-        std.sys.Stdio.write_out(std.bytes.of_str(USAGE))?
-        return 0
-    }
-    if cli.version {
-        std.sys.Stdio.write_out(std.bytes.of_str("lolblood $VERSION\n"))?
-        return 0
-    }
-    if cli.error != "" {
-        std.sys.Stdio.eprintln("lolblood: ${cli.error} (see --help)")
-        return 2
-    }
-    if !cli.command.is_empty() {
-        if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) {
-            std.sys.Stdio.eprintln("lolblood: command mode needs a terminal on stdin and stdout")
+    provide { vt.Native } {
+        let cli: Cli = parse_args(std.os.args())
+        if cli.help {
+            std.sys.Stdio.write_out(std.bytes.of_str(USAGE))?
+            return 0
+        }
+        if cli.version {
+            std.sys.Stdio.write_out(std.bytes.of_str("lolblood $VERSION\n"))?
+            return 0
+        }
+        if cli.error != "" {
+            std.sys.Stdio.eprintln("lolblood: ${cli.error} (see --help)")
             return 2
         }
-        return provide { pty.PtySys } { run_command(cli.command, cli.opts) }
+        if !cli.command.is_empty() {
+            if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) {
+                std.sys.Stdio.eprintln("lolblood: command mode needs a terminal on stdin and stdout")
+                return 2
+            }
+            return provide { pty.PtySys, InputTty } { run_command(cli.command, cli.opts) }
+        }
+        if std.sys.Stdio.is_tty(0) {
+            std.sys.Stdio.eprintln("lolblood: reads its input from a pipe, e.g.  sl | lolblood  (see --help)")
+            return 2
+        }
+        if !std.sys.Stdio.is_tty(1) {
+            return passthrough()?
+        }
+        provide { InputTty } { run(cli.opts)? }
     }
-    if std.sys.Stdio.is_tty(0) {
-        std.sys.Stdio.eprintln("lolblood: reads its input from a pipe, e.g.  sl | lolblood  (see --help)")
-        return 2
-    }
-    if !std.sys.Stdio.is_tty(1) {
-        return passthrough()?
-    }
-    provide { InputTty } { run(cli.opts)? }
 }

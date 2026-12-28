@@ -1,0 +1,58 @@
+namespace lolblood
+
+test "review scrolls retained output and copies a keyboard selection without child input" {
+    provide { vt.Native } {
+        let e: Engine = Engine.for_command(4, 20, Options.default())
+        defer Engine.dispose(move e)
+        for i in 0..40 { e.push(std.bytes.of_str("row ${i}\r\n")) }
+        e.tick()
+        let r: ReviewInput = ReviewInput {}
+        let child: std.bytes.Bytes = std.bytes.Bytes.new()
+        r.route(std.bytes.of_str("\x00[\x1b[H"), 1, mut e, mut child)
+        assert e.reviewing
+        assert e.term.scroll_offset() > 0
+        e.foreground()
+        assert e.cur[0].cp == 'r'
+        assert e.cur[4].cp == '0'
+        r.route(std.bytes.of_str("vll"), 2, mut e, mut child)
+        assert e.term.copy_selection() == "row"
+        e.out.clear()
+        r.route(std.bytes.of_str("y"), 3, mut e, mut child)
+        assert !e.reviewing
+        assert child.is_empty()
+        assert e.out.to_str()?.contains("\x1b]52;c;cm93\x1b\\")
+        assert e.term.scroll_offset() == 0
+    }
+}
+
+test "review shortcuts inside split pastes stay data and a doubled prefix is literal" {
+    provide { vt.Native } {
+        let e: Engine = Engine.for_command(4, 20, Options.default())
+        defer Engine.dispose(move e)
+        let r: ReviewInput = ReviewInput {}
+        let child: std.bytes.Bytes = std.bytes.Bytes.new()
+        let paste: str = "\x1b[200~hello\x00[world\x1b[201~"
+        for byte in std.bytes.of_str(paste) { r.route([byte], 1, mut e, mut child) }
+        assert child.to_str()? == paste
+        assert !e.reviewing
+        child.clear()
+        r.route([0], 2, mut e, mut child)
+        assert child.is_empty()
+        r.route([0], 3, mut e, mut child)
+        assert child.view_of() == [0]
+        assert !e.reviewing
+    }
+}
+
+test "prompt marks navigate virtual history instead of marking the host cursor" {
+    provide { vt.Native } {
+        let e: Engine = Engine.for_command(4, 20, Options.default())
+        defer Engine.dispose(move e)
+        for i in 0..20 { e.push(std.bytes.of_str("\x1b]133;A\x07prompt ${i}\r\n\x1b]133;B\x07output\r\n\x1b]133;D;0\x07")) }
+        e.tick()
+        assert !e.out.to_str()?.contains("\x1b]133;")
+        e.review(true)
+        e.scroll(3, -1)
+        assert e.term.scroll_offset() > 0
+    }
+}

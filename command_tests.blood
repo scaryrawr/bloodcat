@@ -1,8 +1,11 @@
 namespace lolblood
 
 test "initial Kitty push and cleanup share the outer alternate screen" {
+    provide { vt.Native } {
     let e: Engine = Engine.for_command(6, 20, Options.default())
+    defer Engine.dispose(move e)
     let outer: vt.Terminal = vt.Terminal.new(6, 20)
+    defer vt.Terminal.close(move outer)
     outer.feed_str("\x1b[>2u")
     e.push(std.bytes.of_str("\x1b[>1u\x1b[6n"))
     e.ingest()
@@ -17,10 +20,13 @@ test "initial Kitty push and cleanup share the outer alternate screen" {
     outer.feed(e.out.view_of())
     assert !outer.is_alt_screen()
     assert outer.kitty_flags().bits() == 2
+    }
 }
 
 test "liquid redraws preserve the published cursor during synchronized output" {
+    provide { vt.Native } {
     let e: Engine = Engine.for_command(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(std.bytes.of_str("prompt\x1b[2;4H"))
     e.tick()
     e.out.clear()
@@ -33,10 +39,13 @@ test "liquid redraws preserve the published cursor during synchronized output" {
     e.ingest()
     e.foreground()
     assert e.out.to_str()?.ends_with("\x1b[5;9H\x1b[?25l")
+    }
 }
 
 test "command exit hides the cursor until the drain animation ends" {
+    provide { vt.Native } {
     let e: Engine = Engine.for_command(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(std.bytes.of_str("prompt"))
     e.tick()
     assert e.out.to_str()?.ends_with("\x1b[?25h")
@@ -58,10 +67,13 @@ test "command exit hides the cursor until the drain animation ends" {
         }
     }
     assert e.out.to_str()?.ends_with("\x1b[?25h\x1b[?1049l")
+    }
 }
 
 test "foreground draws and answers queries between liquid ticks" {
+    provide { vt.Native } {
     let e: Engine = Engine.for_command(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(std.bytes.of_str("Q"))
     e.ingest()
     e.foreground()
@@ -80,14 +92,17 @@ test "foreground draws and answers queries between liquid ticks" {
     e.foreground()
     assert e.out.to_str()?.contains("Z")
     assert e.frames == 1
+    }
 }
 
 test "mouse capture is opt in and yields to child tracking and encoding" {
+    provide { vt.Native } {
     assert Options.default().mouse is .Auto
     assert parse_args(["--mouse", "off"]).opts.mouse is .Off
     assert parse_args(["--mouse", "bad"]).error != ""
     assert parse_args(["--mouse"]).error != ""
     let e: Engine = Engine.for_command(6, 20, parse_args(["--mouse", "always"]).opts)
+    defer Engine.dispose(move e)
     e.tick()
     assert e.local_mouse()
     assert e.out.to_str()?.contains("\x1b[?1002h\x1b[?1006h")
@@ -104,6 +119,7 @@ test "mouse capture is opt in and yields to child tracking and encoding" {
     e.out.clear()
     e.abort()
     assert e.out.to_str()?.starts_with("\x1b[?1002l\x1b[?1006l")
+    }
 }
 
 test "child exits preserve normal codes and distinguish signal exits" {
@@ -114,7 +130,9 @@ test "child exits preserve normal codes and distinguish signal exits" {
 }
 
 test "command output uses PTY newline semantics and is never paced or replayed" {
+    provide { vt.Native } {
     let e: Engine = Engine.for_command(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(std.bytes.of_str("abc\nz\r\nnext"))
     e.tick()
     // Bare LF preserves the column; CRLF returns to the left exactly once.
@@ -126,10 +144,13 @@ test "command output uses PTY newline semantics and is never paced or replayed" 
     e.push(std.bytes.of_str("\x1bcabc\nz"))
     e.tick()
     assert e.term.row_text(1).starts_with("   z")
+    }
 }
 
 test "command queries reply to the child rather than being printed or relayed" {
+    provide { vt.Native } {
     let e: Engine = Engine.for_command(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(std.bytes.of_str("\x1b[?1049h\x1b[3;5H\x1b[6n\x1b[18t\x1b[?2048$$p"))
     e.tick()
     let replies: str = e.replies.to_str()?
@@ -138,10 +159,13 @@ test "command queries reply to the child rather than being printed or relayed" {
     assert replies.contains("\x1b[?2048;2$$y")
     assert !e.out.to_str()?.contains("\x1b[?2048$$p")
     assert !e.out.to_str()?.contains("\x1b[3;5R")
+    }
 }
 
 test "command input protocols mirror child state and clean up without repeating changes" {
+    provide { vt.Native } {
     let e: Engine = Engine.for_command(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(std.bytes.of_str("\x1b[?1049h\x1b[?1;1004;2004h\x1b=\x1b[>4;2m\x1b[>3u"))
     e.tick()
     let first: str = e.out.to_str()?
@@ -163,4 +187,5 @@ test "command input protocols mirror child state and clean up without repeating 
     assert closed.contains("\x1b>")
     assert closed.contains("\x1b[>4;0m")
     assert closed.contains("\x1b[<u")
+    }
 }

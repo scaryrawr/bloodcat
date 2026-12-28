@@ -53,15 +53,22 @@ priv fn command_interest(mut poller: std.sys.Poller, fd: i32, token: u64, intere
 }
 
 /// Own a PTY rather than racing the child for input on the controlling tty.
-pub fn run_command(command: [str], opts: Options) -> u8 needs { pty.PtySys, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } {
+pub fn run_command(command: [str], opts: Options) -> u8 needs { vt.Native, InputTty, pty.PtySys, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } {
     let size: Size = detect_size()
-    let child: pty.Pty = pty.Pty.spawn(command[0], command[1..command.len()], pty.SpawnOptions.new(command_size(size))) catch {
+    let spawn: pty.SpawnOptions = pty.SpawnOptions.new(command_size(size))
+    spawn.env = .Overlay {
+        set: [("TERM", "xterm-256color"), ("TERM_PROGRAM", "lolblood"), ("COLORTERM", "truecolor")],
+        unset: ["KITTY_WINDOW_ID", "WEZTERM_PANE", "ITERM_SESSION_ID", "GHOSTTY_RESOURCES_DIR", "VTE_VERSION", "XTERM_VERSION", "TMUX", "TMUX_PANE"],
+    }
+    let child: pty.Pty = pty.Pty.spawn(command[0], command[1..command.len()], spawn) catch {
         std.sys.IoError { kind, .. } => {
             std.sys.Stdio.eprintln("lolblood: could not launch ${command[0]}: ${kind}")
             return if kind is .NotFound { 127 } else { 126 }
         },
     }
     let eng: Engine = Engine.for_command(size.rows, size.cols, opts)
+    defer Engine.dispose(move eng)
+    let host: HostProbe = HostProbe {}
     // Every failure path restores the screen and reaps the child. Keep the
     // handle outside the fallible loop so it cannot be lost during unwinding.
     let result: Result<Option<u8>, std.sys.IoError> = try {
@@ -70,10 +77,21 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { pty.PtySys, std.
             fail std.sys.io_of(err, "raw terminal input")
         }
         defer restore_command_tty()
-        command_loop(mut child, mut eng)?
+        let jobs: i32 = InputTty.job_begin()
+        if jobs != 0 { fail std.sys.io_of(jobs, "job-control handler") }
+        defer InputTty.job_finish()
+        host = probe_host()?
+        host.reset_input()?
+        eng.term.profile(host.mask)
+        eng.local_mouse_allowed = (host.mask & ((1 << 2) | (1 << 5))) == ((1 << 2) | (1 << 5))
+        eng.cursor_relay.original_shape = host.shape
+        eng.cursor_relay.original_color = host.color
+        eng.prepare_host()
+        command_loop(mut child, mut eng, host)?
     }
     eng.abort()
     flush(mut eng)
+    host.restore()
     let status: pty.ExitStatus = pty.Pty.close(move child)
     match result {
         .Ok(override) => override ?? child_exit_code(status),
@@ -84,7 +102,7 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { pty.PtySys, std.
     }
 }
 
-priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { pty.PtySys, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError } {
+priv fn command_loop(mut child: pty.Pty, mut eng: Engine, host: HostProbe) -> Option<u8> needs { vt.Native, InputTty, pty.PtySys, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError } {
     let .Some(fd) = child.wait_handle().as_raw_fd() else {
         fail std.sys.io(.Invalid, "command mode needs a POSIX PTY")
     }
@@ -102,6 +120,9 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
     let to_child: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65536)
     let input: [u8; 16384] = [0; 16384]
     let wake: MouseWake = MouseWake.new()
+    let review: ReviewInput = ReviewInput {}
+    let routed: std.bytes.Bytes = std.bytes.Bytes.new()
+    review.route(host.pending.view_of(), std.sys.Clock.now(), mut eng, mut to_child)
     let frame_ns: u64 = 1000000000 / eng.opts.fps
     let next: u64 = std.sys.Clock.now()
     let repaint: u64 = next
@@ -116,11 +137,32 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
             flush(mut eng)
             return .Some((128 + sig.number()).to_u8())
         }
+        if InputTty.job_pending(child.process_id().raw()) != 0 {
+            eng.suspend()
+            if !flush(mut eng) { return .Some(1) }
+            host.restore()
+            restore_command_tty()
+            let paused: i32 = InputTty.job_pause(child.process_id().raw(), fd)
+            if paused != 0 { fail std.sys.io_of(paused, "suspend command") }
+            let raw: i32 = std.os.term_exit_enter_raw(0, 1)
+            if raw != 0 { fail std.sys.io_of(raw, "resume terminal input") }
+            host.reset_input()?
+            let size: Size = detect_size()
+            child.resize(command_size(size))?
+            eng.resize(size.rows, size.cols)
+            eng.resume()
+            wake.reset_drag()
+            if !flush(mut eng) { return .Some(1) }
+        }
         let now: u64 = std.sys.Clock.now()
         wake.expire(now, mut to_child)
+        routed.clear()
+        review.route([], now, mut eng, mut routed)
+        to_child.push_bytes(routed.view_of())
         let deadline: u64 = next
         if !eng.eof && eng.dirty && !eng.term.modes().sync_output { deadline = std.num.min(deadline, repaint) }
         if wake.deadline != 0 { deadline = std.num.min(deadline, wake.deadline) }
+        if review.deadline != 0 { deadline = std.num.min(deadline, review.deadline) }
         let wait: u64 = if deadline > now { deadline - now } else { 0 }
         if !eng.eof {
             // Both directions use bounded queues and nonblocking partial
@@ -162,7 +204,9 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
                         std.os.Errno { code } => if code == std.os.EINTR || code == std.os.EAGAIN { -1 } else { 0 },
                     }
                     if n > 0 {
-                        let bytes: [u8] = input[0..n.to_u64()]
+                        routed.clear()
+                        review.route(input[0..n.to_u64()], std.sys.Clock.now(), mut eng, mut routed)
+                        let bytes: [u8] = routed.view_of()
                         if eng.opts.mouse is .Off {
                             to_child.push_bytes(bytes)
                         } else {
@@ -194,6 +238,7 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
             if size.rows != eng.rows || size.cols != eng.cols {
                 if !eng.eof { child.resize(command_size(size))? }
                 eng.resize(size.rows, size.cols)
+                review.resized(size.rows, size.cols)
                 wake.reset_drag()
             }
             eng.tick()

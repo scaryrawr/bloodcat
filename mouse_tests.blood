@@ -1,7 +1,9 @@
 namespace lolblood
 
 test "mouse tracking and encoding modes reach the real terminal without repeated writes" {
+    provide { vt.Native } {
     let term: vt.Terminal = vt.Terminal.new(6, 20)
+    defer vt.Terminal.close(move term)
     let relay: MouseRelay = MouseRelay.new()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     let enable: [u64; 8] = [9, 1000, 1002, 1003, 1005, 1006, 1015, 1016]
@@ -20,10 +22,13 @@ test "mouse tracking and encoding modes reach the real terminal without repeated
         assert out.to_str()? == "\x1b[?${mode}l"
         out.clear()
     }
+    }
 }
 
 test "split mouse controls are parsed but controls inside terminal strings are not relayed" {
+    provide { vt.Native } {
     let term: vt.Terminal = vt.Terminal.new(6, 20)
+    defer vt.Terminal.close(move term)
     let relay: MouseRelay = MouseRelay.new()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     for byte in std.bytes.of_str("\x1b[?1002;1006h") {
@@ -38,10 +43,13 @@ test "split mouse controls are parsed but controls inside terminal strings are n
     term.feed_str("\x1bc")
     relay.sync(term.modes(), true, mut out)
     assert out.to_str()? == "\x1b[?1002l\x1b[?1006l"
+    }
 }
 
 test "mouse modes are disabled when leaving fullscreen and restored on reentry" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(std.bytes.of_str("\x1b[?1049h\x1b[?1002;1006h"))
     e.tick()
     assert e.out.to_str()?.contains("\x1b[?1002h\x1b[?1006h")
@@ -53,10 +61,13 @@ test "mouse modes are disabled when leaving fullscreen and restored on reentry" 
     e.push(std.bytes.of_str("\x1b[?1049h"))
     e.tick()
     assert e.out.to_str()?.contains("\x1b[?1002h\x1b[?1006h")
+    }
 }
 
 test "EOF disables mouse reports before draining and abort disables them before restoring the screen" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(std.bytes.of_str("\x1b[?1049h\x1b[?1000;1006h"))
     e.tick()
     e.out.clear()
@@ -66,20 +77,25 @@ test "EOF disables mouse reports before draining and abort disables them before 
     assert !e.finished()
 
     let aborted: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move aborted)
     aborted.push(std.bytes.of_str("\x1b[?1049h\x1b[?1003;1016h"))
     aborted.tick()
     aborted.out.clear()
     aborted.abort()
     assert aborted.out.to_str()?.starts_with("\x1b[?1003l\x1b[?1016l")
     assert aborted.out.to_str()?.ends_with("\x1b[?1049l")
+    }
 }
 
 test "inactive streams do not enable mouse reporting" {
+    provide { vt.Native } {
     let term: vt.Terminal = vt.Terminal.new(6, 20)
+    defer vt.Terminal.close(move term)
     let relay: MouseRelay = MouseRelay.new()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     term.feed_str("\x1b[?1002;1006h")
     relay.sync(term.modes(), false, mut out)
     relay.close(mut out)
     assert out.is_empty()
+    }
 }

@@ -6,6 +6,8 @@ pub struct OscRelay {
     priv title_saved: bool = false,
     priv pointer_changed: bool = false,
     priv progress_changed: bool = false,
+    priv title: Option<str> = .None,
+    priv icon: Option<str> = .None,
 }
 
 pub fn OscRelay.new() -> OscRelay { OscRelay {} }
@@ -31,29 +33,33 @@ priv fn osc_string(command: str, text: str, mut out: std.bytes.Bytes) {
 pub fn OscRelay.event(mut r: OscRelay, event: vt.Event, mut out: std.bytes.Bytes) {
     match event {
         .Title(title) => {
+            r.title = .Some(title.clone())
             r.save_title(mut out)
             osc_string("2", title, mut out)
         },
         .IconTitle(title) => {
+            r.icon = .Some(title.clone())
             r.save_title(mut out)
             osc_string("1", title, mut out)
         },
         .Cwd(cwd) => osc_string("7", cwd, mut out),
         .Bell => out.push_byte(7),
-        .PromptMark(mark) => {
-            let payload: str = match mark {
-                .PromptStart => "A",
-                .CommandStart => "B",
-                .CommandExecuted => "C",
-                .CommandEnd { exit_code } => match exit_code {
-                    .Some(code) => "D;${code}",
-                    .None => "D",
-                },
-            }
-            osc_string("133", payload, mut out)
-        },
+        // Prompt positions belong to the virtual screen and its scrollback.
+        // Forwarding them at the host renderer's cursor would mark wrong rows.
+        .PromptMark(_) => {},
         .OscExt(ext) => r.extension(ext, mut out),
-        _ => {},
+        .Reply(_) => {},
+    }
+}
+
+pub fn OscRelay.resume(mut r: OscRelay, mut out: std.bytes.Bytes) {
+    if r.title is .Some(title) {
+        r.save_title(mut out)
+        osc_string("2", title, mut out)
+    }
+    if r.icon is .Some(icon) {
+        r.save_title(mut out)
+        osc_string("1", icon, mut out)
     }
 }
 
@@ -114,7 +120,6 @@ priv fn OscRelay.extension(mut r: OscRelay, event: vt.OscExtEvent, mut out: std.
                 out.push_str("\x1b\\")
             },
         },
-        _ => {},
     }
 }
 
