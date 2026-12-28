@@ -21,6 +21,7 @@ pub extern service Native {
     fn events(handle: Handle, mut out: [u8]) = "lolblood_vt_events"
     fn resize(handle: Handle, rows: u32, cols: u32) = "lolblood_vt_resize"
     fn profile(handle: Handle, mask: u64) = "lolblood_vt_profile"
+    fn inherit_cursor(handle: Handle, shape: u32, color: u32) = "lolblood_vt_inherit_cursor"
     fn history(handle: Handle, bytes: u64, lines: u64) = "lolblood_vt_history"
     fn scroll(handle: Handle, kind: u32, delta: i64) = "lolblood_vt_scroll"
     fn scroll_offset(handle: Handle) -> u64 = "lolblood_vt_scroll_offset"
@@ -60,6 +61,11 @@ pub fn Terminal.feed(mut t: Terminal, bytes: [u8]) needs { Native } {
 pub fn Terminal.feed_str(mut t: Terminal, text: str) needs { Native } { t.feed(text[0..text.len()]) }
 
 pub fn Terminal.profile(mut t: Terminal, mask: u64) needs { Native } { Native.profile(t.handle, mask) }
+
+pub fn Terminal.inherit_cursor(mut t: Terminal, shape: u8, color: u32) needs { Native } {
+    Native.inherit_cursor(t.handle, shape.to_u32(), color)
+    t.check()
+}
 
 pub fn Terminal.enable_history(mut t: Terminal) needs { Native } {
     Native.history(t.handle, 8388608, 10000)

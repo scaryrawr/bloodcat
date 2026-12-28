@@ -33,12 +33,12 @@ test "liquid redraws preserve the published cursor during synchronized output" {
     e.push(std.bytes.of_str("\x1b[?2026h\x1b[5;9H\x1b[?25l"))
     e.rend.invalidate()
     e.tick()
-    assert e.out.to_str()?.ends_with("\x1b[2;4H\x1b[?25h")
+    assert e.out.to_str()?.ends_with("\x1b[2;4H\x1b[?25h\x1b[?2026l")
     e.out.clear()
     e.push(std.bytes.of_str("\x1b[?2026l"))
     e.ingest()
     e.foreground()
-    assert e.out.to_str()?.ends_with("\x1b[5;9H\x1b[?25l")
+    assert e.out.to_str()?.ends_with("\x1b[5;9H\x1b[?25l\x1b[?2026l")
     }
 }
 
@@ -48,7 +48,7 @@ test "command exit hides the cursor until the drain animation ends" {
     defer Engine.dispose(move e)
     e.push(std.bytes.of_str("prompt"))
     e.tick()
-    assert e.out.to_str()?.ends_with("\x1b[?25h")
+    assert e.out.to_str()?.ends_with("\x1b[?25h\x1b[?2026l")
     e.out.clear()
 
     e.end_input()

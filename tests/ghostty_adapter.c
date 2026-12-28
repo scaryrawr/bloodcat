@@ -18,6 +18,9 @@ int main(void) {
     for (unsigned iteration = 0; iteration < 64; iteration++) {
         uint64_t t = lolblood_vt_new(2, 16);
         assert(t);
+        lolblood_vt_inherit_cursor(t, 6, 0xf2cdcd);
+        assert((lolblood_vt_cursor(t) >> 33 & 7) == 6);
+        assert(lolblood_vt_cursor_color(t) == 0xf2cdcd);
         /* Palette resolution, wide cells, and a split OSC terminator. */
         feed(t, "\x1b[31mX\x1b]4;1;#123456\x07\x1b[0m\xe3\x82\xa2");
         LbCell cells[32];

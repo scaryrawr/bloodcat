@@ -101,6 +101,7 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { vt.Native, Input
         host = probe_host()?
         host.reset_input()?
         eng.term.profile(host.mask)
+        eng.term.inherit_cursor(host.shape, host.color)
         eng.local_mouse_allowed = (host.mask & ((1 << 2) | (1 << 5))) == ((1 << 2) | (1 << 5))
         eng.cursor_relay.original_shape = host.shape
         eng.cursor_relay.original_color = host.color

@@ -115,3 +115,79 @@ test "legacy visual profile falls back to single uncolored underlines" {
     assert r.render(samples, pixels, Map.new(), mut out) == 1
     assert !out.to_str()?.contains("\x1b[m")
 }
+
+test "the host cursor sits on a real space rather than an inverted liquid half-block" {
+    provide { vt.Native } {
+        let r: Renderer = Renderer.new(1, 8, false, 254)
+        r.budget = 0
+        r.cursor_cell = .Some(2)
+        let samples: Vec<CellSample> = blank_samples(1, 8)
+        let pixels: Vec<u32> = Vec.filled(16, 0x220000)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        r.render(samples, pixels, Map.new(), mut out)
+        let host: vt.Terminal = vt.Terminal.new(1, 8)
+        defer vt.Terminal.close(move host)
+        host.feed(out.view_of())
+        let cells: Vec<vt.Cell> = host.cells()
+        assert cells[1].cp == HALF_BLOCK
+        assert cells[2].cp == ' '
+        assert cells[2].fg == DEFAULT_COLOR
+        assert cells[3].cp == HALF_BLOCK
+        out.clear()
+        r.cursor_cell = .Some(3)
+        assert r.render(samples, pixels, Map.new(), mut out) == 2
+        host.feed(out.view_of())
+        let moved: Vec<vt.Cell> = host.cells()
+        assert moved[2].cp == HALF_BLOCK
+        assert moved[3].cp == ' '
+        out.clear()
+        r.cursor_cell = .None
+        assert r.render(samples, pixels, Map.new(), mut out) == 1
+        out.clear()
+        r.flat = true
+        r.cursor_cell = .Some(2)
+        r.invalidate()
+        r.render(samples, pixels, Map.new(), mut out)
+        host.feed(out.view_of())
+        assert host.cells()[2].cp == ' '
+        assert host.cells()[2].fg == DEFAULT_COLOR
+    }
+}
+
+test "virtual cursor defaults inherit the host and survive resets" {
+    provide { vt.Native } {
+        let t: vt.Terminal = vt.Terminal.new(2, 8)
+        defer vt.Terminal.close(move t)
+        t.inherit_cursor(6, 0xF2CDCD)
+        assert t.cursor().shape == 6
+        assert t.cursor().color == 0xF2CDCD
+        t.feed_str("\x1b[2 q\x1b]12;#123456\x07")
+        assert t.cursor().shape == 2
+        assert t.cursor().color == 0x123456
+        t.feed_str("\x1b[0 q\x1b]112\x1b\\")
+        assert t.cursor().shape == 6
+        assert t.cursor().color == 0xF2CDCD
+        t.feed_str("\x1bc")
+        assert t.cursor().shape == 6
+        assert t.cursor().color == 0xF2CDCD
+    }
+}
+
+test "host cursor publication leaves a neutral pen instead of the liquid brush" {
+    provide { vt.Native } {
+        let e: Engine = Engine.for_command(4, 20, Options.default())
+        defer Engine.dispose(move e)
+        e.push(std.bytes.of_str("fish> "))
+        e.tick()
+        let host: vt.Terminal = vt.Terminal.new(4, 20)
+        defer vt.Terminal.close(move host)
+        host.feed(e.out.view_of())
+        assert host.cells()[6].cp == ' '
+        host.feed_str("\x1bP$$qm\x1b\\")
+        let events: Vec<vt.Event> = []
+        host.drain_events(mut events)
+        let pen: std.bytes.Bytes = std.bytes.Bytes.new()
+        for event in events { if event is .Reply(bytes) { pen.push_bytes(bytes.view_of()) } }
+        assert pen.to_str()?.contains("\x1bP1$$r0m\x1b\\")
+    }
+}

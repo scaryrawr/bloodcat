@@ -309,6 +309,22 @@ void lolblood_vt_write(uint64_t handle, const uint8_t *bytes, size_t n) {
 int32_t lolblood_vt_failed(uint64_t handle) { return term(handle)->failed; }
 void lolblood_vt_profile(uint64_t handle, uint64_t mask) { term(handle)->profile = mask; }
 
+void lolblood_vt_inherit_cursor(uint64_t handle, uint32_t shape, uint32_t color) {
+    LbTerminal *t = term(handle);
+    if (shape >= 1 && shape <= 6) {
+        GhosttyCursorStyle style = shape <= 2 ? GHOSTTY_CURSOR_STYLE_BLOCK :
+                                   shape <= 4 ? GHOSTTY_CURSOR_STYLE_UNDERLINE : GHOSTTY_CURSOR_STYLE_BAR;
+        bool blink = (shape & 1) != 0;
+        check(t, ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &style));
+        check(t, ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink));
+    }
+    if (color != DEFAULT_COLOR) {
+        GhosttyColorRgb rgb_color = {.r = color >> 16, .g = color >> 8, .b = color};
+        check(t, ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &rgb_color));
+    }
+    t->dirty = true;
+}
+
 uint64_t lolblood_vt_modes(uint64_t handle) {
     LbTerminal *t = term(handle);
     uint64_t bits = 0;

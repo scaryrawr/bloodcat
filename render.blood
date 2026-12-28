@@ -175,6 +175,8 @@ pub struct Renderer {
     pub underline_styles: bool = true,
     pub underline_colors: bool = true,
     priv cur_link: u32 = 0,
+    pub cursor_cell: Option<u64> = .None,
+    pub finish_update: bool = true,
     pub pos_known: bool,
     pub cur_row: u64,
     pub cur_col: u64,
@@ -388,6 +390,18 @@ pub fn Renderer.render(mut r: Renderer, samples: [CellSample], pixels: [u32], gr
         for col in 0..cols {
             let i: u64 = row * cols + col
             let want: Target = themed_target_for(samples[i], pixels[2 * row * cols + col], pixels[(2 * row + 1) * cols + col], r.flat, r.theme)
+            // A real block cursor inverts the glyph below it. A synthetic liquid
+            // half-block would cut half of that cursor out of a logically blank
+            // shell cell, so keep that one cell a real space with the host's ink.
+            if r.cursor_cell == .Some(i) && want.kind == KIND_POOL {
+                want.kind = KIND_FLAT
+                want.cp = 0x20
+                want.fg = DEFAULT_COLOR
+                want.bg = mix_rgb(pixels[2 * row * cols + col], pixels[(2 * row + 1) * cols + col], 0.5)
+            }
+            if r.cursor_cell == .Some(i) && want.kind == KIND_FLAT && samples[i].fg == DEFAULT_COLOR && (want.attrs & ATTR_UNDERLINE) == 0 {
+                want.fg = DEFAULT_COLOR
+            }
             r.want[i] = want
             let e: u32 = if want.kind == KIND_SKIP { 0 } else { target_error(r.prev[i], want) }
             if want.kind == KIND_SKIP {
@@ -448,7 +462,7 @@ pub fn Renderer.render(mut r: Renderer, samples: [CellSample], pixels: [u32], gr
                 r.set_link(want.link, mut out)
                 // a blank cell's foreground is invisible (unless it carries
                 // an underline): keep the pen's
-                let plain_blank: bool = want.cp == 0x20 && (want.attrs & ATTR_UNDERLINE) == 0
+                let plain_blank: bool = want.cp == 0x20 && (want.attrs & ATTR_UNDERLINE) == 0 && r.cursor_cell != .Some(i)
                 let fg: u32 = if plain_blank && r.sgr_known { r.cur_fg } else { want.fg }
                 r.set_pen(mut out, fg, want.bg, want.attrs, want.underline)
                 if want.cp >= GRAPHEME_BASE {
@@ -475,7 +489,7 @@ pub fn Renderer.render(mut r: Renderer, samples: [CellSample], pixels: [u32], gr
     }
     if wrote > 0 {
         r.set_link(0, mut out)
-        out.push_str("\x1b[?2026l")
+        if r.finish_update { out.push_str("\x1b[?2026l") }
         r.frames += 1
     }
     wrote

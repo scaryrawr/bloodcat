@@ -478,11 +478,26 @@ priv fn Engine.paint(mut e: Engine, animate: bool) needs { vt.Native } {
             e.frames += 1
         }
         if animate || e.pixels.is_empty() { e.liquid.shade(e.alpha, mut e.pixels) }
-        e.rend.render(e.cur, e.pixels, e.graphemes, mut e.out)
+        e.rend.cursor_cell = .None
         if e.command && !e.eof && !e.reviewing {
-            // The liquid moves the host cursor even when the child frame is held.
             if !held { e.displayed_cursor = .Some(e.term.cursor()) }
             if e.displayed_cursor is .Some(cursor) {
+                if cursor.visible && cursor.row < e.rows && cursor.col < e.cols {
+                    e.rend.cursor_cell = .Some(cursor.row * e.cols + cursor.col)
+                }
+            }
+        }
+        // Keep the host update held until its cursor and resting pen are back
+        // in place, rather than exposing the liquid brush's final position.
+        e.rend.finish_update = false
+        let wrote: u64 = e.rend.render(e.cur, e.pixels, e.graphemes, mut e.out)
+        if e.command && !e.eof && !e.reviewing {
+            // The liquid moves the host cursor even when the child frame is held.
+            if e.displayed_cursor is .Some(cursor) {
+                // The host cursor must not inherit the final liquid cell's SGR
+                // foreground, background, or attributes as its resting pen.
+                e.out.push_str("\x1b[0m")
+                e.rend.sgr_known = false
                 e.cursor_relay.sync(cursor, mut e.out)
                 e.out.push_str("\x1b[${cursor.row + 1};${cursor.col + 1}H")
                 e.out.push_str(if cursor.visible { "\x1b[?25h" } else { "\x1b[?25l" })
@@ -498,6 +513,7 @@ priv fn Engine.paint(mut e: Engine, animate: bool) needs { vt.Native } {
             e.rend.sgr_known = false
             e.rend.pos_known = false
         }
+        if wrote > 0 { e.out.push_str("\x1b[?2026l") }
     }
 }
 

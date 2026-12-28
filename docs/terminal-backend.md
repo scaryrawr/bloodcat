@@ -78,6 +78,13 @@ Cursor shape/blink and color are published from virtual state. Host cursor
 preferences are queried before hosting and restored on exit, interruption, or
 suspension. An unsupported/malformed cursor query falls back to resetting the
 terminal's configured default, not to interpreting the response as keystrokes.
+Reported host preferences also initialize the virtual terminal's cursor defaults,
+so child resets restore the host's shape, blink, and color rather than library
+defaults. A logically blank cell underneath the visible host cursor is painted as
+a real space, not a liquid half-block: a block cursor would otherwise invert that
+synthetic glyph and appear half-height. Cursor movement restores the old liquid
+cell immediately, outside the liquid drift budget. The painting pen is reset
+before cursor publication so its color cannot come from the last liquid pixel.
 
 ## Scrollback, selection, and job control
 
@@ -144,3 +151,6 @@ Install `nvim`, `vim`, `fish`, and `tmux` to run all application tests locally.
 Tests skip missing applications. Check CI runs on native macOS arm64, Linux arm64,
 and Linux amd64, installing all applications on Linux and nvim/fish/tmux on macOS
 (where Vim is already present).
+The macOS jobs use the current `macos-26` arm64 image: repeated `macos-15` jobs
+failed to acquire a hosted runner because of GitHub capacity constraints. The
+executable's deployment target remains macOS 15.
