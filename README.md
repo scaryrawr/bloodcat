@@ -68,10 +68,10 @@ lolblood [options] -- COMMAND [args...]
 - **Run an interactive shell** with `lolblood --mouse always -- fish`.
   In command mode, typed text, cursor changes and terminal replies can update
   between animation frames. `--fps` controls the liquid. The display still
-  uses the alternate screen and has no scrollback.
+  uses the alternate screen with bounded, local scrollback (see below).
 - **Hosted terminal metadata** reaches your terminal in command mode: window
   and icon titles (OSC 0/1/2), working directory (OSC 7 and iTerm2 CurrentDir),
-  shell prompt/command markers (OSC 133), clipboard operations (OSC 52 and
+  clipboard operations (OSC 52 and
   iTerm2 Copy), notifications (OSC 9/777), progress (OSC 9;4), pointer shape
   (OSC 22), and bells. Clipboard access and notifications remain subject to
   your terminal's permissions; replies pass back to the app. Titles are saved
@@ -80,6 +80,26 @@ lolblood [options] -- COMMAND [args...]
   the last directory reported by the child. These are parsed events, not
   unrestricted escape passthrough: screen and palette changes remain in the
   emulator, and unsupported OSC extensions are not forwarded.
+- **Review and copy shell output:** press **Ctrl+Space, then `[`** in command
+  mode. Use Page Up/Down, arrows, Home/End, or the mouse wheel to browse history.
+  Press `v` and move with arrows or `hjkl` to select, or click and drag. Press
+  `y` to copy through OSC 52 and return live; `q` or Escape returns without copying.
+  Clipboard access still depends on the outer terminal's permissions. A doubled
+  Ctrl+Space sends one literal Ctrl+Space to the app. History retains approximately
+  10,000 rows within an 8 MiB budget (rounded to Ghostty pages). While reviewing,
+  child output continues draining, but review keys and mouse reports stay local.
+  OSC 133 prompt marks stay in virtual history; `[` and `]` in review mode navigate
+  between prompts instead of placing incorrect marks at the host renderer's cursor.
+- **Suspend and resume:** `Ctrl+Z` in a hosted shell retains normal shell job
+  control. When a directly hosted app suspends, or lolblood receives SIGTSTP,
+  lolblood restores the screen, input protocols, cursor styling, and termios before
+  stopping itself. Use `fg` to resume. A background `bg` does not take over the tty.
+  SIGKILL and externally forced SIGSTOP cannot run cleanup handlers.
+- **Terminal fidelity:** cursor shape/blink/color, styled and colored underlines,
+  underlined spaces, and OSC 8 links survive rendering. Startup probes gate advanced
+  keyboard and mouse protocols on actual host support; unsupported hosts keep
+  legacy input. Child terminal-identification environment variables describe
+  lolblood, not the outer terminal.
 - **Click and drag through the liquid** in command mode. A press makes a
   splash and dragging leaves a wake, even when the app is idle. `--mouse auto`
   follows the app's mouse settings. `--mouse always` also captures clicks and
@@ -161,7 +181,7 @@ lolblood [options] -- COMMAND [args...]
 ## How it works
 
 1. **The emulator is the source of truth.** The piped bytes are parsed by a
-   full VT emulator (`pkg/vt`), so cursor addressing, colors, the alternate
+   statically linked **libghostty-vt 1.1.0**, so cursor addressing, colors, the alternate
    screen and synchronized-update frames (`?2026`, which `sl` emits) all work.
    A frame the program is still drawing is waited for, never shown half-done.
 2. **Motion is a change in occupancy.** Every tick the screen is sampled and
@@ -207,19 +227,28 @@ PREFIX="$HOME/.local" ./install.sh
 ```
 
 Make sure the resulting `bin` directory is on your `PATH`.
+Source installation requires Blood, a C compiler, Python 3.12+, `curl`, and
+**Zig 0.17.x**. The installer builds the pinned terminal library automatically.
+The resulting binary does not require Zig or a separate Ghostty installation;
+third-party license notices are installed under `<prefix>/share/licenses/lolblood`.
 
 ## Build, run and test
 
 The project is pinned to Blood **0.0.25**, matching the dependencies and CI
 compiler. Install that toolchain with `blood toolchain install 0.0.25` if needed.
+The native terminal backend is pinned separately to **libghostty-vt 1.1.0**.
+Its source and dependency archives are SHA-256 checked before building.
+See [the terminal backend guide](docs/terminal-backend.md) for the adapter,
+protocol boundaries, and real Neovim/fish/nested-tmux test coverage.
 
 ```sh
+python3 scripts/build_ghostty.py     # requires Zig 0.17.x; cached after first build
 blood build                        # -> ./lolblood
 sl -a | ./lolblood
 ./lolblood -- nvim --clean
 cmatrix | blood run -- --fps 20    # or straight from source
 blood test
-python3 -m unittest discover -s tests -v  # PTY regressions; nvim/vim if installed
+python3 -m unittest discover -s tests -v  # install nvim, vim, fish and tmux
 ```
 
 To catch a mismatched Blood compiler and dependency release before committing,
@@ -247,7 +276,7 @@ be run manually from a branch as well.
 
 Each release contains `lolblood-v<VERSION>-<platform>.tar.gz` for
 `macos-arm64`, `linux-arm64` and `linux-amd64`, plus `SHA256SUMS.txt`. Each
-archive contains the executable `lolblood` and `LICENSE` at its root. These
+archive contains `lolblood`, `LICENSE`, and `THIRD_PARTY_NOTICES` at its root. These
 stable names and checksums can be used by a future Homebrew formula. Linux
 binaries use the generic CPU baseline and are dynamically linked against the
 Ubuntu 24.04 runner's glibc (2.39); they are not intended for older glibc or
@@ -283,4 +312,6 @@ Regenerate the color-model comparison from the compiled binary with
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+lolblood is MIT, see [LICENSE](LICENSE). Statically linked dependencies retain
+their own licenses; builds generate `vendor/ghostty/THIRD_PARTY_NOTICES`, which
+is included in releases and source installations.
