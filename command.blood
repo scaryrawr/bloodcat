@@ -1,5 +1,11 @@
 namespace lolblood
 
+pub fn command_blob(command: [str]) -> std.bytes.Bytes {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    for arg in command { bytes.push_str(arg); bytes.push_byte(0) }
+    bytes
+}
+
 pub fn child_exit_code(status: pty.ExitStatus) -> u8 {
     match status {
         .Exited(code) => (code & 255).to_u8(),
@@ -55,12 +61,24 @@ priv fn command_interest(mut poller: std.sys.Poller, fd: i32, token: u64, intere
 /// Own a PTY rather than racing the child for input on the controlling tty.
 pub fn run_command(command: [str], opts: Options) -> u8 needs { vt.Native, InputTty, pty.PtySys, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } {
     let size: Size = detect_size()
+    let wire: std.bytes.Bytes = command_blob(command)
+    let checked: i32 = InputTty.command_check(wire.view_of())
+    if checked != 0 {
+        std.sys.Stdio.eprintln("lolblood: could not launch ${command[0]}: executable not found or not permitted")
+        return checked.to_u8()
+    }
+    let executable: str = std.os.self_path() catch { std.os.Errno { .. } => {
+        std.sys.Stdio.eprintln("lolblood: could not find the session supervisor executable")
+        return 126
+    } }
+    let args: Vec<str> = ["--lolblood-pty-session"]
+    for arg in command { args.push(arg.clone()) }
     let spawn: pty.SpawnOptions = pty.SpawnOptions.new(command_size(size))
     spawn.env = .Overlay {
         set: [("TERM", "xterm-256color"), ("TERM_PROGRAM", "lolblood"), ("COLORTERM", "truecolor")],
         unset: ["KITTY_WINDOW_ID", "WEZTERM_PANE", "ITERM_SESSION_ID", "GHOSTTY_RESOURCES_DIR", "VTE_VERSION", "XTERM_VERSION", "TMUX", "TMUX_PANE"],
     }
-    let child: pty.Pty = pty.Pty.spawn(command[0], command[1..command.len()], spawn) catch {
+    let child: pty.Pty = pty.Pty.spawn(executable, args, spawn) catch {
         std.sys.IoError { kind, .. } => {
             std.sys.Stdio.eprintln("lolblood: could not launch ${command[0]}: ${kind}")
             return if kind is .NotFound { 127 } else { 126 }

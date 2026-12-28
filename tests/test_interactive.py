@@ -219,6 +219,10 @@ class Pipeline:
             return False
 
         self.until(stopped, "wrapper did not suspend")
+        # waitpid can report the stop before the master-side reader has drained
+        # the already-flushed restoration bytes. Observe all ready output first.
+        while select.select([self.fd], [], [], 0)[0]:
+            self.pump()
         if termios.tcgetattr(self.fd) != self.original:
             raise AssertionError("wrapper suspended without restoring termios")
 
@@ -899,7 +903,8 @@ class NestedTmuxTests(PtyTests):
         def visible():
             result = subprocess.run([self.tmux, "-L", self.outer_name, "capture-pane", "-p"],
                                     capture_output=True, timeout=3, check=False)
-            return text in result.stdout.decode(errors="replace")
+            # Transparent source spaces are rendered as liquid half-block cells.
+            return text in result.stdout.decode(errors="replace").replace("▀", " ")
 
         pipe.until(visible, f"outer tmux did not display {text!r}")
 
