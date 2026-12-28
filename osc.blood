@@ -1,0 +1,134 @@
+namespace lolblood
+
+/// Host-side effects that cannot be reproduced by painting emulator cells.
+/// Only parsed events are relayed; palette and screen operations stay local.
+pub struct OscRelay {
+    priv title_saved: bool = false,
+    priv pointer_changed: bool = false,
+    priv progress_changed: bool = false,
+}
+
+pub fn OscRelay.new() -> OscRelay { OscRelay {} }
+
+/// Titles and cwd are UTF-8 but are not necessarily control-free in pkg/vt.
+/// Never let reconstructed OSC payloads inject host terminal commands.
+priv fn osc_text(text: str, mut out: std.bytes.Bytes) {
+    let clean: str = ""
+    for ch in text.chars() {
+        if ch >= 0x20 && !(ch >= 0x7F && ch <= 0x9F) {
+            std.text.push_char(mut clean, ch)
+        }
+    }
+    out.push_str(clean)
+}
+
+priv fn osc_string(command: str, text: str, mut out: std.bytes.Bytes) {
+    out.push_str("\x1b]${command};")
+    osc_text(text, mut out)
+    out.push_str("\x1b\\")
+}
+
+pub fn OscRelay.event(mut r: OscRelay, event: vt.Event, mut out: std.bytes.Bytes) {
+    match event {
+        .Title(title) => {
+            r.save_title(mut out)
+            osc_string("2", title, mut out)
+        },
+        .IconTitle(title) => {
+            r.save_title(mut out)
+            osc_string("1", title, mut out)
+        },
+        .Cwd(cwd) => osc_string("7", cwd, mut out),
+        .Bell => out.push_byte(7),
+        .PromptMark(mark) => {
+            let payload: str = match mark {
+                .PromptStart => "A",
+                .CommandStart => "B",
+                .CommandExecuted => "C",
+                .CommandEnd { exit_code } => match exit_code {
+                    .Some(code) => "D;${code}",
+                    .None => "D",
+                },
+            }
+            osc_string("133", payload, mut out)
+        },
+        .OscExt(ext) => r.extension(ext, mut out),
+        _ => {},
+    }
+}
+
+priv fn OscRelay.save_title(mut r: OscRelay, mut out: std.bytes.Bytes) {
+    if !r.title_saved {
+        // Save both window and icon title once, even before the first frame.
+        out.push_str("\x1b[22;0t")
+        r.title_saved = true
+    }
+}
+
+priv fn OscRelay.extension(mut r: OscRelay, event: vt.OscExtEvent, mut out: std.bytes.Bytes) {
+    match event {
+        .Clipboard { selection, data, .. } => {
+            out.push_str("\x1b]52;")
+            osc_text(selection, mut out)
+            out.push_byte(';')
+            match data {
+                .Some(bytes) => out.push_bytes(bytes.view_of()),
+                .None => out.push_byte('?'),
+            }
+            out.push_str("\x1b\\")
+        },
+        .Notification { title, body } => {
+            out.push_str("\x1b]777;notify;")
+            osc_text(title, mut out)
+            out.push_byte(';')
+            osc_text(body, mut out)
+            out.push_str("\x1b\\")
+        },
+        .Progress { state, progress } => {
+            let code: u64 = match state {
+                .Hidden => 0,
+                .Normal => 1,
+                .Error => 2,
+                .Indeterminate => 3,
+                .Paused => 4,
+            }
+            out.push_str("\x1b]9;4;${code}")
+            if progress is .Some(percent) { out.push_str(";${percent}") }
+            out.push_str("\x1b\\")
+            r.progress_changed = code != 0
+        },
+        .PointerShape(shape) => {
+            let name: str = shape ?? ""
+            osc_string("22", name, mut out)
+            r.pointer_changed = !name.is_empty()
+        },
+        .Iterm2(command) => match command {
+            .CurrentDir(dir) => {
+                out.push_str("\x1b]1337;CurrentDir=")
+                osc_text(dir, mut out)
+                out.push_str("\x1b\\")
+            },
+            .Copy(data) => {
+                out.push_str("\x1b]1337;Copy=:")
+                osc_text(data, mut out)
+                out.push_str("\x1b\\")
+            },
+        },
+        _ => {},
+    }
+}
+
+pub fn OscRelay.close(mut r: OscRelay, mut out: std.bytes.Bytes) {
+    if r.title_saved {
+        out.push_str("\x1b[23;0t")
+        r.title_saved = false
+    }
+    if r.pointer_changed {
+        osc_string("22", "", mut out)
+        r.pointer_changed = false
+    }
+    if r.progress_changed {
+        out.push_str("\x1b]9;4;0\x1b\\")
+        r.progress_changed = false
+    }
+}

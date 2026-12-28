@@ -57,6 +57,7 @@ pub struct Engine {
     pub resize_relay: ResizeRelay,
     pub mouse_relay: MouseRelay,
     pub command_modes: CommandModes,
+    pub osc_relay: OscRelay,
     priv displayed_cursor: Option<vt.Cursor> = .None,
     pub command: bool,
     pub replies: std.bytes.Bytes,
@@ -114,6 +115,7 @@ pub fn Engine.new(rows: u64, cols: u64, opts: Options) -> Engine {
         resize_relay: ResizeRelay.new(),
         mouse_relay: MouseRelay.new(),
         command_modes: CommandModes.new(),
+        osc_relay: OscRelay.new(),
         command: false,
         replies: std.bytes.Bytes.new(),
         events: [],
@@ -338,6 +340,7 @@ priv fn Engine.open(mut e: Engine) {
 /// Hand the real terminal back: default pen, wrap and cursor restored, primary
 /// screen showing.
 priv fn Engine.close(mut e: Engine) {
+    e.osc_relay.close(mut e.out)
     e.command_modes.close(mut e.out)
     e.mouse_relay.close(mut e.out)
     e.resize_relay.close(mut e.out)
@@ -364,6 +367,7 @@ priv fn Engine.wind_down(mut e: Engine) {
         return
     }
     if !e.opened {
+        e.close()
         e.deliver_raw()
         e.done = true
         return
@@ -400,6 +404,8 @@ pub fn Engine.ingest(mut e: Engine) {
         for event in e.events {
             if event is .Reply(reply) {
                 e.replies.push_bytes(reply.view_of())
+            } else {
+                e.osc_relay.event(event, mut e.out)
             }
         }
         e.events.clear()

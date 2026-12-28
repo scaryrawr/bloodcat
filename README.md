@@ -69,6 +69,17 @@ lolblood [options] -- COMMAND [args...]
   In command mode, typed text, cursor changes and terminal replies can update
   between animation frames. `--fps` controls the liquid. The display still
   uses the alternate screen and has no scrollback.
+- **Hosted terminal metadata** reaches your terminal in command mode: window
+  and icon titles (OSC 0/1/2), working directory (OSC 7 and iTerm2 CurrentDir),
+  shell prompt/command markers (OSC 133), clipboard operations (OSC 52 and
+  iTerm2 Copy), notifications (OSC 9/777), progress (OSC 9;4), pointer shape
+  (OSC 22), and bells. Clipboard access and notifications remain subject to
+  your terminal's permissions; replies pass back to the app. Titles are saved
+  and restored using the terminal's title stack on exit or interruption;
+  pointer shape and progress are reset. Working-directory metadata is left at
+  the last directory reported by the child. These are parsed events, not
+  unrestricted escape passthrough: screen and palette changes remain in the
+  emulator, and unsupported OSC extensions are not forwarded.
 - **Click and drag through the liquid** in command mode. A press makes a
   splash and dragging leaves a wake, even when the app is idle. `--mouse auto`
   follows the app's mouse settings. `--mouse always` also captures clicks and
@@ -198,6 +209,9 @@ PREFIX="$HOME/.local" ./install.sh
 Make sure the resulting `bin` directory is on your `PATH`.
 
 ## Build, run and test
+
+The project is pinned to Blood **0.0.25**, matching the dependencies and CI
+compiler. Install that toolchain with `blood toolchain install 0.0.25` if needed.
 
 ```sh
 blood build                        # -> ./lolblood

@@ -392,6 +392,68 @@ class CommandTests(PtyTests):
     def python(self, source, **options):
         return self.pipeline(shlex.join([sys.executable, "-c", source]), **options)
 
+    def test_osc_metadata_and_clipboard_round_trip(self):
+        source = r"""
+import os, tty
+from pathlib import Path
+tty.setraw(0)
+messages = [
+    b'\x1b]0;hosted shell\x07',
+    b'\x1b]2;updated title\x1b\\',
+    b'\x1b]7;file://localhost/work\x07',
+    b'\x1b]133;A\x07',
+    b'\x1b]9;4;1;25\x07',
+    b'\x1b]22;pointer\x07',
+    b'\x1b]777;notify;Build;Done\x07',
+    b'\x1b]52;c;aGVsbG8=\x07',
+    b'\x1b]52;c;?\x07',
+]
+for message in messages:
+    for byte in message:
+        os.write(1, bytes([byte]))
+    assert os.read(0, 1) == b'!'
+reply = b''
+while not reply.endswith(b'\x1b\\'):
+    reply += os.read(0, 1)
+Path('clipboard-reply').write_bytes(reply)
+os.write(1, b'Q')
+"""
+        pipe = self.python(source, flags=("--fps", "5", "--mouse", "always"))
+        expected = [
+            b'\x1b[22;0t\x1b]2;hosted shell\x1b\\\x1b]1;hosted shell\x1b\\',
+            b'\x1b]2;updated title\x1b\\',
+            b'\x1b]7;file://localhost/work\x1b\\',
+            b'\x1b]133;A\x1b\\',
+            b'\x1b]9;4;1;25\x1b\\',
+            b'\x1b]22;pointer\x1b\\',
+            b'\x1b]777;notify;Build;Done\x1b\\',
+            b'\x1b]52;c;aGVsbG8=\x1b\\',
+            b'\x1b]52;c;?\x1b\\',
+        ]
+        for message in expected:
+            pipe.until(lambda: message in pipe.output, f"OSC not relayed: {message!r}")
+            pipe.type(b'!')
+        reply = b'\x1b]52;c;cmVwbHk=\x1b\\'
+        pipe.type(reply)
+        pipe.finish()
+        self.assertEqual((self.cwd / 'clipboard-reply').read_bytes(), reply)
+        for message in expected:
+            self.assertEqual(pipe.output.count(message), 1)
+        self.assertEqual(pipe.output.count(b'\x1b[22;0t'), 1)
+        self.assertEqual(pipe.output.count(b'\x1b[23;0t'), 1)
+        self.assertIn(b'\x1b]22;\x1b\\', pipe.output)
+        self.assertIn(b'\x1b]9;4;0\x1b\\', pipe.output)
+
+    def test_shell_title_is_restored_when_terminated(self):
+        pipe = self.pipeline("sh -c 'printf \"\\033]2;real shell title\\007\"; read answer'")
+        pipe.until(lambda: b'\x1b]2;real shell title\x1b\\' in pipe.output,
+                   "shell title did not reach the outer terminal")
+        os.kill(pipe.pid, signal.SIGTERM)
+        pipe.until(lambda: pipe.status is not None, "terminated command did not exit")
+        self.assertEqual(os.waitstatus_to_exitcode(pipe.status), 128 + signal.SIGTERM)
+        self.assertEqual(pipe.output.count(b'\x1b[23;0t'), 1)
+        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+
     def test_neovim_keyboard(self):
         self.editor("nvim", ["--clean"])
 

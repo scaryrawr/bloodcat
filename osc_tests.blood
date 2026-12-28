@@ -1,0 +1,89 @@
+namespace lolblood
+
+test "hosted titles reach the host before a frame and restore once on abort" {
+    let e: Engine = Engine.for_command(6, 20, Options.default())
+    e.push(std.bytes.of_str("\x1b]0;héllo 🩸\x07"))
+    e.ingest()
+    assert !e.opened
+    assert e.out.to_str()? == "\x1b[22;0t\x1b]2;héllo 🩸\x1b\\\x1b]1;héllo 🩸\x1b\\"
+    e.out.clear()
+    e.push(std.bytes.of_str("\x1b]2;next\x1b\\\x1b]1;icon\x07"))
+    e.ingest()
+    assert e.out.to_str()? == "\x1b]2;next\x1b\\\x1b]1;icon\x1b\\"
+    e.out.clear()
+    e.abort()
+    assert e.out.to_str()? == "\x1b[23;0t"
+    e.out.clear()
+    e.abort()
+    assert e.out.is_empty()
+}
+
+test "OSC relay respects every split of BEL and ST terminated messages" {
+    let source: str = "\x1b]2;split title\x1b\\\x1b]7;file://host/work\x07\x1b]133;D;42\x1b\\"
+    let expected: str = "\x1b[22;0t\x1b]2;split title\x1b\\\x1b]7;file://host/work\x1b\\\x1b]133;D;42\x1b\\"
+    for split in 0..=source.len() {
+        let e: Engine = Engine.for_command(6, 20, Options.default())
+        e.push(source[0..split])
+        e.ingest()
+        e.push(source[split..source.len()])
+        e.ingest()
+        assert e.out.to_str()? == expected
+    }
+}
+
+test "hosted shell metadata clipboard notifications and bell are relayed" {
+    let e: Engine = Engine.for_command(6, 20, Options.default())
+    e.push(std.bytes.of_str("\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C\x07\x1b]133;D\x07"))
+    e.push(std.bytes.of_str("\x1b]52;c;aGVsbG8=\x07\x1b]52;c;?\x07\x1b]52;c;\x07"))
+    e.push(std.bytes.of_str("\x1b]777;notify;Build;Done\x07\x1b]9;notice\x07\x07"))
+    e.push(std.bytes.of_str("\x1b]1337;CurrentDir=/work\x07\x1b]1337;Copy=:aGk=\x07"))
+    e.ingest()
+    assert e.out.to_str()? == "\x1b]133;A\x1b\\\x1b]133;B\x1b\\\x1b]133;C\x1b\\\x1b]133;D\x1b\\\x1b]52;c;aGVsbG8=\x1b\\\x1b]52;c;?\x1b\\\x1b]52;c;\x1b\\\x1b]777;notify;Build;Done\x1b\\\x1b]777;notify;;notice\x1b\\\x07\x1b]1337;CurrentDir=/work\x1b\\\x1b]1337;Copy=:aGk=\x1b\\"
+    assert e.replies.is_empty()
+}
+
+test "progress and pointer reset on normal exit without leaking or repeating" {
+    let e: Engine = Engine.for_command(6, 20, Options.default())
+    e.push(std.bytes.of_str("Q\x1b]9;4;1;25\x07\x1b]22;pointer\x07\x1b]2;app\x07"))
+    e.tick()
+    assert e.out.to_str()?.contains("\x1b]9;4;1;25\x1b\\\x1b]22;pointer\x1b\\")
+    e.out.clear()
+    e.end_input()
+    while !e.finished() { e.tick() }
+    assert e.out.to_str()?.contains("\x1b[23;0t\x1b]22;\x1b\\\x1b]9;4;0\x1b\\")
+    e.out.clear()
+    e.abort()
+    assert e.out.is_empty()
+}
+
+test "OSC payload controls cannot inject escapes and unparsed strings are not relayed" {
+    let relay: OscRelay = OscRelay.new()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    relay.event(.Title("hi\x1b[2J\x07\r\n\x7f\u{009c}é"), mut out)
+    assert out.to_str()? == "\x1b[22;0t\x1b]2;hi[2Jé\x1b\\"
+    let e: Engine = Engine.for_command(6, 20, Options.default())
+    e.push(std.bytes.of_str("\x1bPq]2;not a title\x1b\\\x1b]999;unknown\x07\x1b]52;c;invalid!\x07"))
+    e.ingest()
+    assert e.out.is_empty()
+}
+
+test "metadata only commands restore host state without opening a screen" {
+    let e: Engine = Engine.for_command(6, 20, Options.default())
+    e.push(std.bytes.of_str("\x1b]2;app\x07\x1b]22;pointer\x07\x1b]9;4;3\x07"))
+    e.ingest()
+    e.out.clear()
+    e.end_input()
+    e.tick()
+    assert e.finished()
+    assert !e.opened
+    assert e.out.to_str()? == "\x1b[23;0t\x1b]22;\x1b\\\x1b]9;4;0\x1b\\"
+}
+
+test "pipe mode does not duplicate host side effects during rendering" {
+    let e: Engine = Engine.new(6, 20, Options.default())
+    e.push(std.bytes.of_str("\x1b]2;pipe title\x07text"))
+    e.tick()
+    assert !e.out.to_str()?.contains("pipe title")
+    e.abort()
+    assert !e.out.to_str()?.contains("\x1b[23;0t")
+}
