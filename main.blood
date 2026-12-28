@@ -280,6 +280,9 @@ priv fn run(opts: Options) -> u8 needs { vt.Native, std.sys.Stdio, std.sys.Env, 
     while running {
         let sig: Option<std.sys.Signal> = std.sys.Signals.try_recv(watcher) catch { std.sys.IoError { .. } => .None }
         if sig is .Some(s) {
+            // Screen restoration is the externally visible completion marker.
+            // Finish terminal input restoration before publishing it.
+            keyboard.restore()
             eng.abort()
             flush(mut eng)
             status = (128 + s.number()).to_u8()
@@ -317,6 +320,7 @@ priv fn run(opts: Options) -> u8 needs { vt.Native, std.sys.Stdio, std.sys.Env, 
                 }
                 if !flush(mut eng) {
                     // stdout failed: one more try at handing the terminal back
+                    keyboard.restore()
                     eng.abort()
                     flush(mut eng)
                     running = false

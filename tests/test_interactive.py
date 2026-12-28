@@ -33,6 +33,31 @@ KITTY_CONTROL = re.compile(rb"\x1b\[([><=])([0-9;]*)u")
 HOST_PROBE = re.compile(rb"\x1b\[\?u|\x1b\[\?4m|\x1b\[\?(9|1000|1002|1003|1004|1005|1006|1015|1016|2004)\$p|\x1bP\$q q\x1b\\|\x1b\]12;\?\x1b\\|\x1bP\+q([0-9a-fA-F;]+)\x1b\\|\x1b\[c")
 
 
+def tty_configuration(attributes):
+    result = list(attributes)
+    if sys.platform == "darwin":
+        # Darwin may set PENDIN when restoring canonical input while another
+        # pipeline process is reading. It is kernel retype-pending state, not
+        # a configuration leak; keep every other termios field under test.
+        result[3] &= ~termios.PENDIN
+    return result
+
+
+class TerminalConfigurationTests(unittest.TestCase):
+    def test_only_darwin_kernel_pendin_is_excluded_from_configuration(self):
+        original = [0, 0, 0, termios.ECHO | termios.ICANON, 9600, 9600, [b'\x03']]
+        pending = list(original)
+        pending[3] |= termios.PENDIN
+        expected = original if sys.platform == 'darwin' else pending
+        self.assertEqual(tty_configuration(pending), expected)
+        echo_changed = list(pending)
+        echo_changed[3] ^= termios.ECHO
+        self.assertNotEqual(tty_configuration(echo_changed), tty_configuration(original))
+        control_changed = list(original)
+        control_changed[6] = [b'\x04']
+        self.assertNotEqual(tty_configuration(control_changed), tty_configuration(original))
+
+
 class Pipeline:
     def __init__(self, command, directory, size=(24, 80), terminal_replies=False, host_protocols=True):
         ready_read, ready_write = os.pipe()
@@ -199,7 +224,7 @@ class Pipeline:
         self.until(lambda: self.status is not None, "pipeline did not exit")
         if os.waitstatus_to_exitcode(self.status) != expected_status:
             raise AssertionError(f"pipeline exited with status {self.status}")
-        if termios.tcgetattr(self.fd) != self.original:
+        if tty_configuration(termios.tcgetattr(self.fd)) != tty_configuration(self.original):
             raise AssertionError("terminal modes were not restored")
         if b"\x1b[?1049l" not in self.output:
             raise AssertionError("alternate screen was not restored")
@@ -223,7 +248,7 @@ class Pipeline:
         # the already-flushed restoration bytes. Observe all ready output first.
         while select.select([self.fd], [], [], 0)[0]:
             self.pump()
-        if termios.tcgetattr(self.fd) != self.original:
+        if tty_configuration(termios.tcgetattr(self.fd)) != tty_configuration(self.original):
             raise AssertionError("wrapper suspended without restoring termios")
 
     def close(self):
@@ -403,7 +428,7 @@ os.read(0, 100)
         pipe.until(lambda: pipe.raw(), "keyboard did not become raw")
         pipe.type(b"x")
         pipe.until(lambda: not pipe.raw(), "keyboard stayed raw after leaving fullscreen")
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
         self.assertIsNone(pipe.status, "producer should still be waiting for Enter")
         pipe.type(b"done\r")
         pipe.finish()
@@ -412,7 +437,7 @@ os.read(0, 100)
         source = "import os; os.write(1, b'plain text'); os.read(0, 100)"
         pipe = self.pipeline(shlex.join([sys.executable, "-c", source]))
         pipe.until(lambda: pipe.output.count(FRAME_END) >= 2, "no plain-text frames")
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
         pipe.type(b"done\r")
         pipe.finish()
 
@@ -432,7 +457,7 @@ while b'done' not in os.read(0, 100):
         os.kill(int((self.cwd / "consumer.pid").read_text()), signal.SIGTERM)
         pipe.until(lambda: not pipe.raw() and b"\x1b[?1049l" in pipe.output,
                    "signal did not restore keyboard and screen")
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
         self.assertFalse(pipe.resize_enabled, "resize reports stayed enabled after signal")
         self.assertFalse(pipe.mouse_modes, "mouse reports stayed enabled after signal")
         pipe.type(b"done\r")
@@ -657,7 +682,7 @@ os.write(1, b'Q')
         pipe.until(lambda: pipe.status is not None, "terminated command did not exit")
         self.assertEqual(os.waitstatus_to_exitcode(pipe.status), 128 + signal.SIGTERM)
         self.assertEqual(pipe.output.count(b'\x1b[23;0t'), 1)
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
 
     def test_neovim_keyboard(self):
         self.editor("nvim", ["--clean"])
@@ -872,7 +897,7 @@ while True:
         pipe = self.pipeline("lolblood-no-such-command-0987123")
         pipe.until(lambda: pipe.status is not None, "missing command did not fail")
         self.assertEqual(os.waitstatus_to_exitcode(pipe.status), 127)
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
         self.assertNotIn(b"\x1b[?1049h", pipe.output)
 
     def test_signal_restores_terminal_and_terminates_child(self):
