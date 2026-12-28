@@ -14,6 +14,8 @@ pub struct CellSample {
     pub fg: u32,
     pub bg: u32,
     pub attrs: u16,
+    pub underline: u32 = DEFAULT_COLOR,
+    pub link: u32 = 0,
 }
 
 /// Text drawn "reverse video" on a default background sits on a bone block;
@@ -37,7 +39,7 @@ pub fn grapheme_id(text: str) -> u32 {
 
 /// The text of every grapheme cluster in `samples` (taken from `t`, the
 /// terminal they were sampled from), keyed by its `cp`.
-pub fn sample_graphemes(t: vt.Terminal, samples: [CellSample], cols: u64) -> Map<u32, str> {
+pub fn sample_graphemes(t: vt.Terminal, samples: [CellSample], cols: u64) -> Map<u32, str> needs { vt.Native } {
     let found: Map<u32, str> = Map.new()
     for i in 0..samples.len() {
         let cp: u32 = samples[i].cp
@@ -71,30 +73,37 @@ pub fn resolve_reverse(s: CellSample) -> CellSample {
     }
     let fg: u32 = if s.bg == DEFAULT_COLOR { INK_ON_BONE } else { s.bg }
     let bg: u32 = if s.fg == DEFAULT_COLOR { BONE } else { s.fg }
-    CellSample { cp: s.cp, width: s.width, fg: fg, bg: bg, attrs: s.attrs & ~ATTR_REVERSE }
+    CellSample { fg, bg, attrs: s.attrs & ~ATTR_REVERSE, ..s }
 }
 
 /// Snapshot the active VT viewport into normalized cell samples.
-pub fn sample_frame(t: vt.Terminal, rows: u64, cols: u64) -> Vec<CellSample> {
+pub fn sample_frame(t: vt.Terminal, rows: u64, cols: u64) -> Vec<CellSample> needs { vt.Native } {
     let n: u64 = rows * cols
     let out: Vec<CellSample> = Vec.with_capacity(n)
+    let cells: Vec<vt.Cell> = t.cells()
     for r in 0..rows {
         for c in 0..cols {
-            let cell: vt.Cell = t.cell(r, c)
-            let st: vt.Style = t.style_at(r, c)
-            let w: vt.CellWidth = vt.Cell.width(cell)
-            let empty: bool = vt.Cell.is_empty(cell)
-            let cluster: bool = !empty && vt.Cell.tag(cell) == .Grapheme
-            let cp_raw: u32 = if cluster { grapheme_id(t.grapheme_at(r, c)) } else { vt.Cell.codepoint(cell) }
-            let tail: bool = w is .WideTail
-            let wide: bool = w is .Wide || w is .WideHead
+            let cell: vt.Cell = cells[r * cols + c]
+            let empty: bool = cell.cp == 0
+            let cluster: bool = cell.cluster != 0
+            let cp_raw: u32 = if cluster { grapheme_id(t.grapheme_at(r, c)) } else { cell.cp }
+            let tail: bool = cell.width == 0
+            let wide: bool = cell.width == 2
             let blank: bool = empty || cp_raw == 0x20
             let cp: u32 = if blank || tail { 0 } else { cp_raw }
             let width: u8 = if tail { 0 } else { if wide && !blank { 2 } else { 1 } }
-            out.push(resolve_reverse(CellSample { cp: cp, width: width, fg: color_packed(st.fg), bg: color_packed(st.bg), attrs: style_attrs(st) }))
+            out.push(resolve_reverse(CellSample { cp: cp, width: width, fg: cell.fg, bg: cell.bg, attrs: cell.attrs, underline: cell.underline, link: cell.link }))
         }
     }
     out
+}
+
+pub fn sample_links(t: vt.Terminal, samples: [CellSample]) -> Map<u32, str> needs { vt.Native } {
+    let links: Map<u32, str> = Map.new()
+    for cell in samples {
+        if cell.link != 0 && !links.contains(cell.link) { links.insert(cell.link, t.hyperlink(cell.link)) }
+    }
+    links
 }
 
 /// How much one cell displaces the liquid: light marks push less than solid

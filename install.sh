@@ -61,8 +61,13 @@ trap 'exit 1' 1 2 3 15
 
 (
     cd "$repo_dir"
+    python3 scripts/build_ghostty.py
     blood build --release -o "$tmp_dir/lolblood"
 )
+license_dir="$prefix/share/licenses/lolblood"
+mkdir -p "$license_dir"
+cp "$repo_dir/LICENSE" "$license_dir/LICENSE"
+cp "$repo_dir/vendor/ghostty/THIRD_PARTY_NOTICES" "$license_dir/THIRD_PARTY_NOTICES"
 chmod 755 "$tmp_dir/lolblood"
 mv -f "$tmp_dir/lolblood" "$bin_dir/lolblood"
 printf 'Installed %s\n' "$bin_dir/lolblood"

@@ -1,5 +1,11 @@
 namespace lolblood
 
+pub fn command_blob(command: [str]) -> std.bytes.Bytes {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    for arg in command { bytes.push_str(arg); bytes.push_byte(0) }
+    bytes
+}
+
 pub fn child_exit_code(status: pty.ExitStatus) -> u8 {
     match status {
         .Exited(code) => (code & 255).to_u8(),
@@ -53,15 +59,34 @@ priv fn command_interest(mut poller: std.sys.Poller, fd: i32, token: u64, intere
 }
 
 /// Own a PTY rather than racing the child for input on the controlling tty.
-pub fn run_command(command: [str], opts: Options) -> u8 needs { pty.PtySys, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } {
+pub fn run_command(command: [str], opts: Options) -> u8 needs { vt.Native, InputTty, pty.PtySys, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } {
     let size: Size = detect_size()
-    let child: pty.Pty = pty.Pty.spawn(command[0], command[1..command.len()], pty.SpawnOptions.new(command_size(size))) catch {
+    let wire: std.bytes.Bytes = command_blob(command)
+    let checked: i32 = InputTty.command_check(wire.view_of())
+    if checked != 0 {
+        std.sys.Stdio.eprintln("lolblood: could not launch ${command[0]}: executable not found or not permitted")
+        return checked.to_u8()
+    }
+    let executable: str = std.os.self_path() catch { std.os.Errno { .. } => {
+        std.sys.Stdio.eprintln("lolblood: could not find the session supervisor executable")
+        return 126
+    } }
+    let args: Vec<str> = ["--lolblood-pty-session"]
+    for arg in command { args.push(arg.clone()) }
+    let spawn: pty.SpawnOptions = pty.SpawnOptions.new(command_size(size))
+    spawn.env = .Overlay {
+        set: [("TERM", "xterm-256color"), ("TERM_PROGRAM", "lolblood"), ("COLORTERM", "truecolor")],
+        unset: ["KITTY_WINDOW_ID", "WEZTERM_PANE", "ITERM_SESSION_ID", "GHOSTTY_RESOURCES_DIR", "VTE_VERSION", "XTERM_VERSION", "TMUX", "TMUX_PANE"],
+    }
+    let child: pty.Pty = pty.Pty.spawn(executable, args, spawn) catch {
         std.sys.IoError { kind, .. } => {
             std.sys.Stdio.eprintln("lolblood: could not launch ${command[0]}: ${kind}")
             return if kind is .NotFound { 127 } else { 126 }
         },
     }
     let eng: Engine = Engine.for_command(size.rows, size.cols, opts)
+    defer Engine.dispose(move eng)
+    let host: HostProbe = HostProbe {}
     // Every failure path restores the screen and reaps the child. Keep the
     // handle outside the fallible loop so it cannot be lost during unwinding.
     let result: Result<Option<u8>, std.sys.IoError> = try {
@@ -70,10 +95,26 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { pty.PtySys, std.
             fail std.sys.io_of(err, "raw terminal input")
         }
         defer restore_command_tty()
-        command_loop(mut child, mut eng)?
+        let jobs: i32 = InputTty.job_begin()
+        if jobs != 0 { fail std.sys.io_of(jobs, "job-control handler") }
+        defer InputTty.job_finish()
+        host = probe_host()?
+        host.reset_input()?
+        eng.term.profile(host.mask)
+        eng.term.inherit_cursor(host.shape, host.color)
+        eng.local_mouse_allowed = (host.mask & ((1 << 2) | (1 << 5))) == ((1 << 2) | (1 << 5))
+        eng.cursor_relay.original_shape = host.shape
+        eng.cursor_relay.original_color = host.color
+        eng.cursor_relay.allow_shape = (host.mask & (1 << 42)) != 0
+        eng.cursor_relay.allow_color = (host.mask & (1 << 43)) != 0
+        eng.underline_styles = (host.mask & (1 << 40)) != 0
+        eng.underline_colors = (host.mask & (1 << 41)) != 0
+        eng.prepare_host()
+        command_loop(mut child, mut eng, host)?
     }
     eng.abort()
     flush(mut eng)
+    host.restore()
     let status: pty.ExitStatus = pty.Pty.close(move child)
     match result {
         .Ok(override) => override ?? child_exit_code(status),
@@ -84,7 +125,7 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { pty.PtySys, std.
     }
 }
 
-priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { pty.PtySys, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError } {
+priv fn command_loop(mut child: pty.Pty, mut eng: Engine, host: HostProbe) -> Option<u8> needs { vt.Native, InputTty, pty.PtySys, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError } {
     let .Some(fd) = child.wait_handle().as_raw_fd() else {
         fail std.sys.io(.Invalid, "command mode needs a POSIX PTY")
     }
@@ -102,6 +143,9 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
     let to_child: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65536)
     let input: [u8; 16384] = [0; 16384]
     let wake: MouseWake = MouseWake.new()
+    let review: ReviewInput = ReviewInput {}
+    let routed: std.bytes.Bytes = std.bytes.Bytes.new()
+    review.route(host.pending.view_of(), std.sys.Clock.now(), mut eng, mut to_child)
     let frame_ns: u64 = 1000000000 / eng.opts.fps
     let next: u64 = std.sys.Clock.now()
     let repaint: u64 = next
@@ -116,11 +160,33 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
             flush(mut eng)
             return .Some((128 + sig.number()).to_u8())
         }
+        if InputTty.job_pending(child.process_id().raw()) != 0 {
+            eng.suspend()
+            if !flush(mut eng) { return .Some(1) }
+            host.restore()
+            restore_command_tty()
+            let paused: i32 = InputTty.job_pause(child.process_id().raw(), fd)
+            if paused != 0 { fail std.sys.io_of(paused, "suspend command") }
+            let raw: i32 = std.os.term_exit_enter_raw(0, 1)
+            if raw != 0 { fail std.sys.io_of(raw, "resume terminal input") }
+            host.reset_input()?
+            let size: Size = detect_size()
+            if !eng.eof { child.resize(command_size(size))? }
+            eng.resize(size.rows, size.cols)
+            review.resized(size.rows, size.cols)
+            eng.resume()
+            wake.reset_drag()
+            if !flush(mut eng) { return .Some(1) }
+        }
         let now: u64 = std.sys.Clock.now()
         wake.expire(now, mut to_child)
+        routed.clear()
+        review.route([], now, mut eng, mut routed)
+        to_child.push_bytes(routed.view_of())
         let deadline: u64 = next
         if !eng.eof && eng.dirty && !eng.term.modes().sync_output { deadline = std.num.min(deadline, repaint) }
         if wake.deadline != 0 { deadline = std.num.min(deadline, wake.deadline) }
+        if review.deadline != 0 { deadline = std.num.min(deadline, review.deadline) }
         let wait: u64 = if deadline > now { deadline - now } else { 0 }
         if !eng.eof {
             // Both directions use bounded queues and nonblocking partial
@@ -133,8 +199,11 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
                 command_interest(mut poller, 0, 2, keys, mut input_registered)?
             }
             std.sys.Poll.wait(mut poller, mut events, .Some(wait))?
+            // Answer already-readable child queries before accepting the next
+            // human keystroke. Some editors fence startup on those responses.
+            for pass in 0..2 {
             for event in events {
-                if event.token.raw == 1 {
+                if pass == 0 && event.token.raw == 1 {
                     if event.readable && eng.wants_input() && eng.replies.len() < PENDING_CAP {
                         output.clear()
                         let n: u64 = child.read_some(mut output) catch {
@@ -145,6 +214,10 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
                             let local: bool = eng.local_mouse()
                             eng.push(output.view_of())
                             eng.ingest()
+                            if to_child.len() < PENDING_CAP {
+                                to_child.push_bytes(eng.replies.view_of())
+                                eng.replies.clear()
+                            }
                             if local != eng.local_mouse() { wake.reset_drag() }
                         }
                         if child.is_eof() { eng.end_input() }
@@ -157,12 +230,14 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
                         }
                         to_child.consume(n)
                     }
-                } else if event.token.raw == 2 && input_open && to_child.len() < PENDING_CAP {
+                } else if pass == 1 && event.token.raw == 2 && input_open && to_child.len() < PENDING_CAP {
                     let n: i64 = std.os.Libc.read(0, mut input) catch {
                         std.os.Errno { code } => if code == std.os.EINTR || code == std.os.EAGAIN { -1 } else { 0 },
                     }
                     if n > 0 {
-                        let bytes: [u8] = input[0..n.to_u64()]
+                        routed.clear()
+                        review.route(input[0..n.to_u64()], std.sys.Clock.now(), mut eng, mut routed)
+                        let bytes: [u8] = routed.view_of()
                         if eng.opts.mouse is .Off {
                             to_child.push_bytes(bytes)
                         } else {
@@ -185,6 +260,7 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
                     }
                 }
             }
+            }
         } else if wait > 0 {
             std.sys.Clock.sleep(std.time.nanos(wait))
         }
@@ -194,9 +270,10 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine) -> Option<u8> needs { 
             if size.rows != eng.rows || size.cols != eng.cols {
                 if !eng.eof { child.resize(command_size(size))? }
                 eng.resize(size.rows, size.cols)
+                review.resized(size.rows, size.cols)
                 wake.reset_drag()
             }
-            eng.tick()
+            eng.tick_at(t)
             next = t + frame_ns
         } else if !eng.eof && eng.dirty && t >= repaint && !eng.term.modes().sync_output {
             // Coalesce sustained PTY output without delaying the first echo.

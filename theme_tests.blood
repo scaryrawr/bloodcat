@@ -83,6 +83,7 @@ test "single hue backgrounds visibly respond to waves" {
 }
 
 test "color models keep physical motion and survive resizing and draining" {
+    provide { vt.Native } {
     let blood: Liquid = Liquid.new(6, 12)
     blood.splash(6.0, 6.0, 0.05, 2.0)
     blood.step()
@@ -105,9 +106,11 @@ test "color models keep physical motion and survive resizing and draining" {
         let opts: Options = Options.default()
         opts.theme = theme
         let eng: Engine = Engine.for_command(6, 12, opts)
+        defer Engine.dispose(move eng)
         eng.resize(8, 16)
         assert eng.liquid.theme == theme
         assert eng.rend.theme == theme
+    }
     }
 }
 
@@ -174,6 +177,7 @@ test "stable text remains readable across the RGB cube" {
 }
 
 test "every named and hex palette has fine channel steps and preserves its redraw threshold on resize" {
+    provide { vt.Native } {
     for name in ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta", "pink", "white", "black", "#40c9ff"] {
         let .Some(theme) = parse_theme(name) else {
             assert false
@@ -191,11 +195,15 @@ test "every named and hex palette has fine channel steps and preserves its redra
         let opts: Options = Options.default()
         opts.theme = theme
         let eng: Engine = Engine.for_command(6, 12, opts)
+        defer Engine.dispose(move eng)
         assert eng.rend.threshold == 1
         eng.resize(8, 16)
         assert eng.rend.threshold == 1
         assert eng.liquid.ramp.len() == 256
     }
-    assert Engine.new(6, 12, Options.default()).rend.threshold == 3
+    let blood: Engine = Engine.new(6, 12, Options.default())
+    defer Engine.dispose(move blood)
+    assert blood.rend.threshold == 3
     assert theme_ramp(.Blood).len() == 64
+    }
 }

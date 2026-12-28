@@ -1,0 +1,69 @@
+/// Test inspection helpers; production reads complete frames through Terminal.cells.
+namespace vt
+
+pub fn Cell.has_attr(cell: Cell, mask: u16) -> bool { (cell.attrs & mask) != 0 }
+
+pub fn Terminal.style_at(t: Terminal, row: u64, col: u64) -> Cell needs { Native } {
+    assert row < t.rows && col < t.cols
+    let cell: Cell = Native.cell(t.handle, row.to_u32(), col.to_u32())
+    assert Native.failed(t.handle) == 0
+    cell
+}
+
+pub fn Terminal.row_text(t: Terminal, row: u64) -> str needs { Native } {
+    assert row < t.rows
+    let cells: Vec<Cell> = t.cells()
+    let text: str = ""
+    for col in 0..t.cols {
+        let cell: Cell = cells[row * t.cols + col]
+        if cell.width == 0 { continue }
+        if cell.cluster != 0 {
+            text.push(t.grapheme_at(row, col))
+        } else {
+            std.text.push_char(mut text, std.text.Char(if cell.cp == 0 { 32 } else { cell.cp }))
+        }
+    }
+    text
+}
+
+test "native palette changes resolve into existing indexed cells" {
+    provide { Native } {
+        let t: Terminal = Terminal.new(2, 8)
+        defer Terminal.close(move t)
+        t.feed_str("\x1b[31mX")
+        assert t.cells()[0].fg == 0xCD0000
+        t.feed_str("\x1b]4;1;#123456\x07")
+        assert t.cells()[0].fg == 0x123456
+        t.feed_str("\x1b]104;1\x07")
+        assert t.cells()[0].fg == 0xCD0000
+    }
+}
+
+test "native concealed text cannot leak through the cell adapter" {
+    provide { Native } {
+        let t: Terminal = Terminal.new(2, 16)
+        defer Terminal.close(move t)
+        t.feed_str("\x1b[8msecret\x1b[0mX")
+        let frame: Vec<Cell> = t.cells()
+        for i in 0..6 { assert frame[i].cp == 32 }
+        assert frame[6].cp == 'X'
+    }
+}
+
+test "cancelled and oversized OSCs cannot escape their parser boundaries" {
+    provide { Native } {
+        let t: Terminal = Terminal.new(2, 16)
+        defer Terminal.close(move t)
+        let events: Vec<Event> = []
+        t.feed_str("\x1b]2;cancelled\x18safe")
+        t.drain_events(mut events)
+        assert events.is_empty()
+        t.feed_str("\x1b]2;")
+        let block: Vec<u8> = Vec.filled(16384, 'a')
+        for _chunk in 0..65 { t.feed(block) }
+        t.feed_str("\x07\x1b]2;bounded\x07")
+        t.drain_events(mut events)
+        assert events.len() == 1
+        assert events[0] is .Title("bounded")
+    }
+}

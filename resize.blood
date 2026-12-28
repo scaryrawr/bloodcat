@@ -21,7 +21,7 @@ pub fn ResizeRelay.close(mut r: ResizeRelay, mut out: std.bytes.Bytes) {
 
 /// Use parsed VT events rather than scanning raw bytes: queries can span pipe
 /// reads, and query-shaped text inside an OSC/DCS string is not a request.
-pub fn ResizeRelay.sync(mut r: ResizeRelay, mut term: vt.Terminal, active: bool, mut out: std.bytes.Bytes) {
+pub fn ResizeRelay.sync(mut r: ResizeRelay, mut term: vt.Terminal, active: bool, mut out: std.bytes.Bytes) needs { vt.Native } {
     term.drain_events(mut r.events)
     if active {
         for event in r.events {

@@ -1,14 +1,15 @@
 namespace lolblood
 
 test "indexed colors resolve through the standard palette, cube and gray ramp" {
-    assert indexed_to_rgb(0) == 0x000000
-    assert indexed_to_rgb(2) == 0x00CD00
-    assert indexed_to_rgb(9) == 0xFF0000
-    assert indexed_to_rgb(16) == 0x000000
-    assert indexed_to_rgb(196) == 0xFF0000
-    assert indexed_to_rgb(231) == 0xFFFFFF
-    assert indexed_to_rgb(232) == 0x080808
-    assert indexed_to_rgb(255) == 0xEEEEEE
+    provide { vt.Native } {
+        let t: vt.Terminal = vt.Terminal.new(1, 8)
+        defer vt.Terminal.close(move t)
+        let indexes: [u64; 8] = [0, 2, 9, 16, 196, 231, 232, 255]
+        let expected: [u32; 8] = [0x000000, 0x00CD00, 0xFF0000, 0x000000, 0xFF0000, 0xFFFFFF, 0x080808, 0xEEEEEE]
+        for index in indexes { t.feed_str("\x1b[38;5;${index}mX") }
+        let cells: Vec<CellSample> = sample_frame(t, 1, 8)
+        for i in 0..8 { assert cells[i].fg == expected[i] }
+    }
 }
 
 test "mixing and distance work per channel and clamp the blend" {

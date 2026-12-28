@@ -3,11 +3,15 @@ Package {
     version: "0.1.0"
     entry: "lolblood.main"
     ffi: Ffi {
-        symbols: ["lolblood_tty_needs_raw"]
-        common: Link { c_sources: ["tty.c"] }
+        symbols: ["lolblood_tty_*", "lolblood_vt_*"]
+        common: Link {
+            c_sources: ["tty.c", "ghostty.c"]
+            include_dirs: ["vendor/ghostty/include"]
+            lib_dirs: ["vendor/ghostty/lib"]
+            libs: ["ghostty-vt"]
+        }
     }
     deps: [
-        Dep { name: "vt", source: .Blood, caps: [.Env] },
         Dep { name: "pty", source: .Blood, caps: [.Env, .Process], allow_ffi: true },
         Dep { name: "terminal", source: .Blood, caps: [.Env, .Stdio, .Tty], allow_ffi: true },
     ]

@@ -1,0 +1,167 @@
+namespace lolblood
+
+/// Ctrl-Space [ enters review. A doubled prefix sends one literal Ctrl-Space.
+/// Framing comes from the input decoder, so pasted shortcut lookalikes are data.
+pub struct ReviewInput {
+    priv decoder: terminal.Decoder = terminal.decoder(),
+    priv bytes: std.bytes.Bytes = std.bytes.Bytes.new(),
+    priv sent: u64 = 0,
+    priv prefix: bool = false,
+    priv prefix_key_down: bool = false,
+    priv prefix_wire: std.bytes.Bytes = std.bytes.Bytes.new(),
+    priv selecting: bool = false,
+    priv anchor_row: u32 = 0,
+    priv anchor_col: u32 = 0,
+    priv row: u32 = 0,
+    priv col: u32 = 0,
+    pub deadline: u64 = 0,
+}
+
+priv fn ReviewInput.forward_prefix(mut r: ReviewInput, mut child: std.bytes.Bytes) {
+    child.push_bytes(r.prefix_wire.view_of())
+    r.prefix_wire.clear()
+    r.prefix = false
+}
+
+pub fn ReviewInput.resized(mut r: ReviewInput, rows: u64, cols: u64) {
+    r.selecting = false
+    r.row = std.num.min(r.row.to_u64(), rows - 1).to_u32()
+    r.col = std.num.min(r.col.to_u64(), cols - 1).to_u32()
+}
+
+priv fn clipboard_copy(text: str, mut out: std.bytes.Bytes) {
+    let alphabet: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    out.push_str("\x1b]52;c;")
+    let at: u64 = 0
+    while at < text.len() {
+        let left: u64 = text.len() - at
+        let value: u32 = (text.byte(at).to_u32() << 16) | (if left > 1 { text.byte(at + 1).to_u32() << 8 } else { 0 }) | (if left > 2 { text.byte(at + 2).to_u32() } else { 0 })
+        out.push_byte(alphabet.byte(((value >> 18) & 63).to_u64()))
+        out.push_byte(alphabet.byte(((value >> 12) & 63).to_u64()))
+        out.push_byte(if left > 1 { alphabet.byte(((value >> 6) & 63).to_u64()) } else { '=' })
+        out.push_byte(if left > 2 { alphabet.byte((value & 63).to_u64()) } else { '=' })
+        at += 3
+    }
+    out.push_str("\x1b\\")
+}
+
+priv fn ReviewInput.selection(mut r: ReviewInput, mut e: Engine) needs { vt.Native } {
+    if r.selecting {
+        e.term.select(r.anchor_row, r.anchor_col, r.row, r.col)
+        e.dirty = true
+    }
+}
+
+priv fn ReviewInput.key(mut r: ReviewInput, code: u32, mut e: Engine) needs { vt.Native } {
+    match code {
+        x if x == 'q' || x == terminal.KEY_ESCAPE => { r.selecting = false; e.review(false) },
+        'y' => {
+            let text: str = e.term.copy_selection()
+            if !text.is_empty() { clipboard_copy(text, mut e.out) }
+            r.selecting = false
+            e.review(false)
+        },
+        'v' => {
+            r.selecting = true
+            r.anchor_row = r.row
+            r.anchor_col = r.col
+            r.selection(mut e)
+        },
+        x if x == terminal.KEY_PAGE_UP => { r.selecting = false; e.scroll(0, 0 - (e.rows - 1).to_i64()) },
+        x if x == terminal.KEY_PAGE_DOWN => { r.selecting = false; e.scroll(0, (e.rows - 1).to_i64()) },
+        x if x == terminal.KEY_HOME => { r.selecting = false; e.scroll(1, 0) },
+        x if x == terminal.KEY_END => { r.selecting = false; e.scroll(2, 0) },
+        '[' => { r.selecting = false; e.scroll(3, -1) },
+        ']' => { r.selecting = false; e.scroll(3, 1) },
+        x if x == terminal.KEY_UP || x == 'k' => {
+            if r.selecting && r.row > 0 { r.row -= 1; r.selection(mut e) }
+            else if !r.selecting { e.scroll(0, -1) }
+        },
+        x if x == terminal.KEY_DOWN || x == 'j' => {
+            if r.selecting && r.row.to_u64() + 1 < e.rows - 1 { r.row += 1; r.selection(mut e) }
+            else if !r.selecting { e.scroll(0, 1) }
+        },
+        x if x == terminal.KEY_LEFT || x == 'h' => { if r.col > 0 { r.col -= 1; r.selection(mut e) } },
+        x if x == terminal.KEY_RIGHT || x == 'l' => { if r.col.to_u64() + 1 < e.cols { r.col += 1; r.selection(mut e) } },
+        _ => {},
+    }
+}
+
+pub fn ReviewInput.route(mut r: ReviewInput, data: [u8], now: u64, mut e: Engine, mut child: std.bytes.Bytes) needs { vt.Native } {
+    let expired: bool = r.deadline != 0 && now >= r.deadline
+    if expired { terminal.decoder_expire(mut r.decoder, now) }
+    r.bytes.push_bytes(data)
+    if r.decoder.mode is .Paste { body, seen, .. } {
+        r.decoder.mode = .Paste { body, seen, deadline: std.u64.MAX }
+    }
+    loop {
+        let event: terminal.Event = terminal.next_event_at(r.bytes.view_of(), mut r.decoder, expired, now)
+        if event is .None { break }
+        let end: u64 = r.decoder.at
+        let start: u64 = std.num.min(r.sent, end)
+        let raw: [u8] = r.bytes.view_range(start, end)
+        if host_query_reply(event, raw) {
+            // Delayed startup replies are never keystrokes for the hosted app.
+        } else if event is .Key { code, mods, kind, .. } {
+            if kind == terminal.KEY_RELEASE && code == 32 && mods == terminal.MOD_CTRL && r.prefix_key_down {
+                if r.prefix { r.prefix_wire.push_bytes(raw) }
+                r.prefix_key_down = false
+            } else if e.reviewing {
+                if kind != terminal.KEY_RELEASE { r.key(code, mut e) }
+            } else if kind != terminal.KEY_RELEASE && code == 32 && mods == terminal.MOD_CTRL {
+                r.prefix_key_down = true
+                if r.prefix { r.forward_prefix(mut child) } else {
+                    r.prefix = true
+                    r.prefix_wire.clear()
+                    r.prefix_wire.push_bytes(raw)
+                }
+            } else if r.prefix && code == '[' && mods == 0 {
+                r.prefix = false
+                r.prefix_wire.clear()
+                r.row = 0
+                r.col = 0
+                r.selecting = false
+                e.review(true)
+            } else {
+                if r.prefix { r.forward_prefix(mut child) }
+                child.push_bytes(raw)
+            }
+        } else if e.reviewing {
+            if event is .Mouse { kind, button, row, col, .. } {
+                if kind == terminal.MOUSE_SCROLL_UP { r.selecting = false; e.scroll(0, -3) }
+                else if kind == terminal.MOUSE_SCROLL_DOWN { r.selecting = false; e.scroll(0, 3) }
+                else if button == 0 && row.to_u64() < e.rows - 1 && col.to_u64() < e.cols {
+                    r.row = row
+                    r.col = col
+                    if kind == terminal.MOUSE_PRESS {
+                        r.selecting = true
+                        r.anchor_row = row
+                        r.anchor_col = col
+                    }
+                    if kind == terminal.MOUSE_PRESS || kind == terminal.MOUSE_DRAG { r.selection(mut e) }
+                }
+            }
+        } else {
+            if r.prefix { r.forward_prefix(mut child) }
+            child.push_bytes(raw)
+        }
+        r.sent = end
+    }
+    let end: u64 = if e.reviewing || r.decoder.mode is .Paste { r.bytes.len() } else { r.decoder.at }
+    if !e.reviewing && end > r.sent {
+        if r.prefix { r.forward_prefix(mut child) }
+        child.push_bytes(r.bytes.view_range(r.sent, end))
+    }
+    r.sent = std.num.max(r.sent, end)
+    r.deadline = if r.decoder.mode is .Key && r.decoder.at < r.bytes.len() { if r.deadline == 0 { now + 25000000 } else { r.deadline } } else { 0 }
+    if r.sent >= r.decoder.at {
+        r.sent -= r.decoder.at
+        terminal.decoder_compact(mut r.decoder, mut r.bytes)
+    }
+    if r.bytes.len() > 1048576 + 16384 {
+        if !e.reviewing { child.push_bytes(r.bytes.view_range(r.sent, r.bytes.len())) }
+        r.bytes.clear()
+        r.decoder = terminal.decoder()
+        r.sent = 0
+    }
+}

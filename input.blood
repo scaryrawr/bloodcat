@@ -4,6 +4,12 @@ namespace lolblood
 /// to Blood's terminal guard. The C shim keeps platform layouts out of Blood.
 pub extern service InputTty {
     fn needs_raw(fd: i32) -> i32 = "lolblood_tty_needs_raw";
+    fn job_begin() -> i32 = "lolblood_tty_job_begin"
+    fn job_finish() = "lolblood_tty_job_finish"
+    fn job_pending(child: u32) -> i32 = "lolblood_tty_job_pending"
+    fn job_pause(child: u32, master: i32) -> i32 = "lolblood_tty_job_pause"
+    fn command_check(command: [u8]) -> i32 = "lolblood_tty_command_check"
+    fn session(command: [u8]) -> i32 = "lolblood_tty_session"
 }
 
 /// The producer still reads keys directly from the controlling terminal.

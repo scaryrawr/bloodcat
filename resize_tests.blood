@@ -1,7 +1,9 @@
 namespace lolblood
 
 test "resize capability probes reach the real terminal without pretending to answer them" {
+    provide { vt.Native } {
     let term: vt.Terminal = vt.Terminal.new(50, 130)
+    defer vt.Terminal.close(move term)
     let relay: ResizeRelay = ResizeRelay.new()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     term.feed_str("\x1b[?1049h\x1b[?2048$$p")
@@ -23,10 +25,13 @@ test "resize capability probes reach the real terminal without pretending to ans
     term.feed_str("\x1b[?2048l")
     relay.sync(mut term, true, mut out)
     assert out.to_str()? == "\x1b[?2048l"
+    }
 }
 
 test "split resize probes are relayed but queries inside titles are not" {
+    provide { vt.Native } {
     let term: vt.Terminal = vt.Terminal.new(50, 130)
+    defer vt.Terminal.close(move term)
     let relay: ResizeRelay = ResizeRelay.new()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     for byte in std.bytes.of_str("\x1b[?2048$$p") {
@@ -38,10 +43,13 @@ test "split resize probes are relayed but queries inside titles are not" {
     term.feed_str("\x1b]0;resize probe: [?2048$$p\x07")
     relay.sync(mut term, true, mut out)
     assert out.is_empty()
+    }
 }
 
 test "resize reporting is disabled when the producer ends or aborts" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(std.bytes.of_str("\x1b[?1049h\x1b[?2048h"))
     e.tick()
     assert e.out.to_str()?.contains("\x1b[?2048h")
@@ -51,16 +59,20 @@ test "resize reporting is disabled when the producer ends or aborts" {
     assert e.out.to_str()?.contains("\x1b[?2048l")
 
     let aborted: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move aborted)
     aborted.push(std.bytes.of_str("\x1b[?1049h\x1b[?2048h"))
     aborted.tick()
     aborted.out.clear()
     aborted.abort()
     assert aborted.out.to_str()?.starts_with("\x1b[?2048l")
     assert aborted.out.to_str()?.ends_with("\x1b[?1049l")
+    }
 }
 
 test "plain text and unrelated terminal queries do not enable resize reporting" {
+    provide { vt.Native } {
     let term: vt.Terminal = vt.Terminal.new(50, 130)
+    defer vt.Terminal.close(move term)
     let relay: ResizeRelay = ResizeRelay.new()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     term.feed_str("\x1b[?2048$$p\x1b[?2048h")
@@ -69,4 +81,5 @@ test "plain text and unrelated terminal queries do not enable resize reporting" 
     term.feed_str("\x1b[c\x1b[6n\x1b[?2026$$p\x1b[?2048l")
     relay.sync(mut term, true, mut out)
     assert out.is_empty()
+    }
 }

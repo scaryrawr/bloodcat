@@ -1,0 +1,190 @@
+namespace lolblood
+
+/// Bits use the native adapter's input-mode projection. Screen-local behavior
+/// remains supported independently of the outer terminal's input encodings.
+pub const HOST_BASE: u64 = (1 << 8) | (1 << 9) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 32)
+priv const HOST_MODES: [u64; 10] = [9, 1000, 1002, 1003, 1005, 1006, 1015, 1016, 1004, 2004]
+
+pub struct HostProbe {
+    pub mask: u64 = HOST_BASE,
+    pub baseline: u64 = 0,
+    pub shape: u8 = 0,
+    pub color: u32 = DEFAULT_COLOR,
+    pub pending: std.bytes.Bytes = std.bytes.Bytes.new(),
+    priv bytes: std.bytes.Bytes = std.bytes.Bytes.new(),
+    priv decoder: terminal.Decoder = terminal.decoder(),
+    priv sent: u64 = 0,
+    pub complete: bool = false,
+    priv initialized: bool = false,
+    priv mok_level: Option<u64> = .None,
+}
+
+priv fn host_mode_bit(mode: u64) -> u64 {
+    for i in 0..HOST_MODES.len() {
+        if HOST_MODES[i] == mode {
+            let shift: u64 = if i < 8 { i } else { i + 2 }
+            return 1 << shift
+        }
+    }
+    0
+}
+
+priv fn hex_channel(text: str) -> Option<u32> {
+    if text.is_empty() || text.len() > 4 { return .None }
+    let value: u32 = 0
+    let max: u32 = 0
+    for b in text.chars() {
+        let digit: u32 = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { return .None }
+        value = value * 16 + digit
+        max = max * 16 + 15
+    }
+    .Some(value * 255 / max)
+}
+
+priv fn cap_name(hex: str) -> str {
+    if hex.len() % 2 != 0 || hex.len() > 128 { return "" }
+    let bytes: Vec<u8> = []
+    for i in 0..hex.len() / 2 {
+        let pair: view str = hex[i * 2..i * 2 + 2]
+        let .Some(value) = hex_channel(pair) else { return "" }
+        bytes.push(value.to_u8())
+    }
+    std.text.from_utf8_slice(bytes) ?? ""
+}
+
+priv fn HostProbe.unknown(mut p: HostProbe, raw: [u8]) -> bool {
+    let text: str = std.text.from_utf8_slice(raw) ?? ""
+    if (text.starts_with("\x1bP1+r") || text.starts_with("\x1bP0+r")) && text.ends_with("\x1b\\") {
+        if text.starts_with("\x1bP1+r") {
+            let end: u64 = text.find("=") ?? (text.len() - 2)
+            let name: str = cap_name(text[5..end])
+            match name {
+                "Smulx" | "Su" => p.mask |= 1 << 40,
+                "Setulc" => p.mask |= 1 << 41,
+                "Ss" => p.mask |= 1 << 42,
+                "Ms" => p.mask |= 1 << 44,
+                _ => {},
+            }
+        }
+        return true
+    }
+    if text.starts_with("\x1bP0$$r") && text.ends_with("\x1b\\") { return true }
+    if text.starts_with("\x1b[>4;") && text.ends_with("m") {
+        let level: u64 = std.num.parse_u64(text[5..text.len() - 1]) ?? 99
+        if level <= 2 { p.mok_level = .Some(level); p.mask |= 1 << 17; return true }
+        return true
+    }
+    if text.starts_with("\x1bP1$$r") && text.ends_with("\x1b\\") {
+        if text.ends_with(" q\x1b\\") {
+            let shape: u64 = std.num.parse_u64(text[5..text.len() - 4]) ?? 99
+            if shape <= 6 { p.shape = shape.to_u8(); p.mask |= 1 << 42 }
+        }
+        // A malformed/unsupported status report is still a reply, not keys.
+        return true
+    }
+    if text.starts_with("\x1b]12;") {
+        let end: u64 = if text.ends_with("\x1b\\") { text.len() - 2 } else if text.ends_with("\x07") { text.len() - 1 } else { return false }
+        if !text.starts_with("\x1b]12;rgb:") { return true }
+        let parts: Vec<str> = text[9..end].clone().split("/")
+        if parts.len() != 3 { return true }
+        let .Some(r) = hex_channel(parts[0]) else { return true }
+        let .Some(g) = hex_channel(parts[1]) else { return true }
+        let .Some(b) = hex_channel(parts[2]) else { return true }
+        p.color = pack_rgb(r, g, b)
+        p.mask |= 1 << 43
+        return true
+    }
+    false
+}
+
+pub fn host_query_reply(event: terminal.Event, raw: [u8]) -> bool {
+    match event {
+        .KittyFlags { .. } | .DeviceAttrs => true,
+        .Mode { mode, .. } => host_mode_bit(mode.to_u64()) != 0,
+        .Unknown { .. } => { let p: HostProbe = HostProbe {}; p.unknown(raw) },
+        _ => false,
+    }
+}
+
+/// Only recognized probe replies are consumed. Keys, pastes, and incomplete
+/// strings read during startup are replayed byte-for-byte to the PTY child.
+pub fn HostProbe.feed(mut p: HostProbe, bytes: [u8], now: u64) {
+    p.bytes.push_bytes(bytes)
+    loop {
+        let event: terminal.Event = terminal.next_event_at(p.bytes.view_of(), mut p.decoder, false, now)
+        if event is .None { break }
+        let raw: [u8] = p.bytes.view_range(p.sent, p.decoder.at)
+        let consumed: bool = match event {
+            .KittyFlags { .. } => { p.mask |= 31 << 24; true },
+            .Mode { mode, value } => {
+                let bit: u64 = host_mode_bit(mode.to_u64())
+                if bit != 0 {
+                    if value >= 1 && value <= 3 { p.mask |= bit }
+                    if value == 1 || value == 3 { p.baseline |= bit }
+                    true
+                } else { false }
+            },
+            .DeviceAttrs => { p.complete = true; true },
+            .Unknown { .. } => p.unknown(raw),
+            _ => false,
+        }
+        if !consumed { p.pending.push_bytes(raw) }
+        p.sent = p.decoder.at
+    }
+}
+
+pub fn HostProbe.finish(mut p: HostProbe) {
+    p.pending.push_bytes(p.bytes.view_range(p.sent, p.bytes.len()))
+    p.bytes.clear()
+    p.sent = 0
+    p.initialized = true
+}
+
+pub fn HostProbe.reset_input(p: HostProbe) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    for mode in HOST_MODES {
+        if (p.mask & host_mode_bit(mode)) != 0 { bytes.push_str("\x1b[?${mode}l") }
+    }
+    if p.mok_level.is_some() { bytes.push_str("\x1b[>4;0m") }
+    std.sys.Stdio.write_out(bytes.view_of())?
+}
+
+pub fn HostProbe.restore(p: HostProbe) needs { std.sys.Stdio } {
+    if !p.initialized { return }
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    for mode in HOST_MODES {
+        let bit: u64 = host_mode_bit(mode)
+        if (p.mask & bit) != 0 { bytes.push_str(if (p.baseline & bit) != 0 { "\x1b[?${mode}h" } else { "\x1b[?${mode}l" }) }
+    }
+    if p.mok_level is .Some(level) { bytes.push_str("\x1b[>4;${level}m") }
+    std.sys.Stdio.write_out(bytes.view_of()) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("lolblood: could not restore host input protocols") }
+}
+
+pub fn probe_host() -> HostProbe needs { std.sys.Stdio, std.os.Libc, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let p: HostProbe = HostProbe {}
+    let query: std.bytes.Bytes = std.bytes.Bytes.new()
+    query.push_str("\x1b[?u\x1b[?4m\x1bP$$q q\x1b\\\x1b]12;?\x1b\\")
+    query.push_str("\x1bP+q536d756c78;536574756c63;5373;4d73\x1b\\")
+    for mode in HOST_MODES { query.push_str("\x1b[?${mode}$$p") }
+    query.push_str("\x1b[c")
+    std.sys.Stdio.write_out(query.view_of())?
+    let poller: std.sys.Poller = std.sys.Poll.open()?
+    defer close_command_poller(mut poller)
+    std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = []
+    let bytes: [u8; 4096] = [0; 4096]
+    let deadline: u64 = std.sys.Clock.now() + 150000000
+    // Multiplexers can acknowledge DA before their downstream terminal answers
+    // forwarded queries. Keep the bounded collection window open for those.
+    while p.bytes.len() < 65536 {
+        let now: u64 = std.sys.Clock.now()
+        if now >= deadline { break }
+        std.sys.Poll.wait(mut poller, mut events, .Some(deadline - now))?
+        if events.is_empty() { break }
+        let n: i64 = std.os.Libc.read(0, mut bytes) catch { std.os.Errno { .. } => 0 }
+        if n <= 0 { break }
+        p.feed(bytes[0..n.to_u64()], std.sys.Clock.now())
+    }
+    p.finish()
+    p
+}

@@ -49,7 +49,7 @@ pub fn Options.default() -> Options {
 /// change in occupancy into a push on the blood pool, advances the pool, and
 /// draws pool and glyphs as a minimal diff on the real terminal's alternate
 /// screen.
-pub struct Engine {
+pub linear struct Engine {
     pub rows: u64,
     pub cols: u64,
     pub opts: Options,
@@ -58,6 +58,11 @@ pub struct Engine {
     pub mouse_relay: MouseRelay,
     pub command_modes: CommandModes,
     pub osc_relay: OscRelay,
+    pub cursor_relay: CursorRelay = CursorRelay {},
+    pub local_mouse_allowed: bool = true,
+    pub reviewing: bool = false,
+    pub underline_styles: bool = true,
+    pub underline_colors: bool = true,
     priv displayed_cursor: Option<vt.Cursor> = .None,
     pub command: bool,
     pub replies: std.bytes.Bytes,
@@ -79,19 +84,16 @@ pub struct Engine {
     pub peak: u64,
     pub opened: bool,
     pub eof: bool,
-    pub ending: u64,
+    priv ending_since: Option<u64> = .None,
+    priv animation_time: u64 = 0,
     pub done: bool,
     pub alpha: f64,
     pub frames: u64,
     pub out: std.bytes.Bytes,
 }
 
-pub fn Engine.new(rows: u64, cols: u64, opts: Options) -> Engine {
-    let term: vt.Terminal = vt.Terminal.with_config(vt.Config {
-        size: vt.GridSize { rows: rows, cols: cols },
-        scrollback: .Disabled,
-        color_scheme: .Dark,
-    })
+pub fn Engine.new(rows: u64, cols: u64, opts: Options) -> Engine needs { vt.Native } {
+    let term: vt.Terminal = vt.Terminal.new(rows, cols)
     // A pipe never sees the tty's `\n` -> `\r\n` translation, but whatever is
     // piped in was written expecting it: newline mode puts it back.
     term.feed(std.bytes.of_str(NEWLINE_MODE).view_of())
@@ -111,7 +113,7 @@ pub fn Engine.new(rows: u64, cols: u64, opts: Options) -> Engine {
         rows: rows,
         cols: cols,
         opts: opts,
-        term: term,
+        term: move term,
         resize_relay: ResizeRelay.new(),
         mouse_relay: MouseRelay.new(),
         command_modes: CommandModes.new(),
@@ -135,7 +137,6 @@ pub fn Engine.new(rows: u64, cols: u64, opts: Options) -> Engine {
         peak: 0,
         opened: false,
         eof: false,
-        ending: 0,
         done: false,
         alpha: 1.0,
         frames: 0,
@@ -143,14 +144,21 @@ pub fn Engine.new(rows: u64, cols: u64, opts: Options) -> Engine {
     }
 }
 
+/// Release native terminal state after the last flush, on every exit path.
+pub fn Engine.dispose(move e: Engine) needs { vt.Native } {
+    let Engine { term, .. } = move e
+    vt.Terminal.close(move term)
+}
+
 /// A PTY already performs its own newline translation, and interactive output
 /// must never be paced or replayed as a transcript after the child exits.
-pub fn Engine.for_command(rows: u64, cols: u64, opts: Options) -> Engine {
+pub fn Engine.for_command(rows: u64, cols: u64, opts: Options) -> Engine needs { vt.Native } {
     let e: Engine = Engine.new(rows, cols, opts)
     e.command = true
     e.opts.pace = false
     e.raw_ok = false
     e.term.feed_str("\x1b[20l")
+    e.term.enable_history()
     e
 }
 
@@ -182,7 +190,7 @@ priv fn Engine.trim_raw(mut e: Engine) {
 /// newline translation, whatever the program does to its own terminal, so
 /// newline mode is put back right after anything that may have turned it off:
 /// a reset (`ESC c`) or a reset-mode sequence (`CSI 20 l`).
-priv fn Engine.feed_term(mut e: Engine, n: u64) {
+priv fn Engine.feed_term(mut e: Engine, n: u64) needs { vt.Native } {
     if e.command {
         e.term.feed(e.pending.view_range(0, n))
         e.pending.consume(n)
@@ -229,7 +237,7 @@ priv fn mode_reset_end(b: [u8], i: u64, n: u64) -> u64 {
     if j < n && b[j] == 'l' { j + 1 } else { 0 }
 }
 
-priv fn Engine.keep_newline_mode(mut e: Engine) {
+priv fn Engine.keep_newline_mode(mut e: Engine) needs { vt.Native } {
     if !e.term.modes().newline_mode {
         e.term.feed(std.bytes.of_str(NEWLINE_MODE).view_of())
     }
@@ -273,7 +281,7 @@ priv fn count_lf(view: [u8]) -> u64 {
 /// `PACE_SPAN_SECONDS`, and never slower than `--speed`. A source that is
 /// still going after that speeds up. Full-screen programs (alternate screen)
 /// and streams with little text are never delayed.
-priv fn Engine.feed_limit(mut e: Engine) -> u64 {
+priv fn Engine.feed_limit(mut e: Engine) -> u64 needs { vt.Native } {
     let avail: u64 = e.pending.len()
     let hard: u64 = if avail > BYTE_CAP { BYTE_CAP } else { avail }
     if avail == 0 || !e.opts.pace || e.term.is_alt_screen() {
@@ -314,7 +322,7 @@ priv fn Engine.feed_limit(mut e: Engine) -> u64 {
 
 /// Snapshot the emulator and push the pool with what changed since the last
 /// snapshot.
-priv fn Engine.sample(mut e: Engine) {
+priv fn Engine.sample(mut e: Engine) needs { vt.Native } {
     let fresh: Vec<CellSample> = sample_frame(e.term, e.rows, e.cols)
     occupancy_delta(fresh, e.cur, mut e.delta)
     e.liquid.agitate(e.delta, e.rows, e.cols)
@@ -326,6 +334,7 @@ priv fn Engine.sample(mut e: Engine) {
     }
     e.content = occupied
     e.graphemes = sample_graphemes(e.term, fresh, e.cols)
+    e.rend.links = sample_links(e.term, fresh)
     e.cur = fresh
 }
 
@@ -344,6 +353,7 @@ priv fn Engine.close(mut e: Engine) {
     e.command_modes.close(mut e.out)
     e.mouse_relay.close(mut e.out)
     e.resize_relay.close(mut e.out)
+    e.cursor_relay.close(mut e.out)
     if e.opened {
         e.out.push_str("\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l")
         e.opened = false
@@ -362,7 +372,7 @@ priv fn Engine.deliver_raw(mut e: Engine) {
 
 /// End of stream: let the surface settle, drain the blood, then restore the
 /// terminal and deliver the stream.
-priv fn Engine.wind_down(mut e: Engine) {
+priv fn Engine.wind_down(mut e: Engine, now: u64) needs { vt.Native } {
     if !e.eof || e.pending.len() > 0 {
         return
     }
@@ -372,12 +382,20 @@ priv fn Engine.wind_down(mut e: Engine) {
         e.done = true
         return
     }
-    let settle: u64 = e.opts.fps * 3 / 2
-    let fade: u64 = std.num.max(e.opts.fps * 3 / 4, 1)
-    e.ending += 1
-    if e.ending > settle {
-        let k: u64 = e.ending - settle
-        e.alpha = 1.0 - k.to_f64() / fade.to_f64()
+    if e.command && !e.content && !e.dirty {
+        e.close()
+        e.done = true
+        return
+    }
+    // Dropped frames must not stretch shutdown on a slow or suspended host.
+    // Start only once the final input has actually reached the emulator.
+    let since: u64 = e.ending_since ?? now
+    e.ending_since = .Some(since)
+    let elapsed: u64 = now - since
+    let settle: u64 = 1500000000
+    let fade: u64 = 750000000
+    if elapsed > settle {
+        e.alpha = 1.0 - (elapsed - settle).to_f64() / fade.to_f64()
         if e.alpha <= 0.0 {
             e.alpha = 0.0
             e.close()
@@ -388,7 +406,7 @@ priv fn Engine.wind_down(mut e: Engine) {
 }
 
 /// Process pending output and answer queries even during a synchronized update.
-pub fn Engine.ingest(mut e: Engine) {
+pub fn Engine.ingest(mut e: Engine) needs { vt.Native } {
     let n: u64 = e.feed_limit()
     if n > 0 {
         e.feed_term(n)
@@ -413,11 +431,13 @@ pub fn Engine.ingest(mut e: Engine) {
     }
 }
 
-pub fn Engine.local_mouse(e: Engine) -> bool {
-    e.command && e.opts.mouse is .Always && e.term.modes().mouse_tracking is .None
+pub fn Engine.local_mouse(e: Engine) -> bool needs { vt.Native } {
+    e.command && e.local_mouse_allowed && e.opts.mouse is .Always && e.term.modes().mouse_tracking is .None
 }
 
-priv fn Engine.relay_modes(mut e: Engine) {
+pub fn Engine.prepare_host(mut e: Engine) { e.open() }
+
+priv fn Engine.relay_modes(mut e: Engine) needs { vt.Native } {
     let interactive: bool = !e.eof && (e.command || e.term.is_alt_screen())
     // Kitty keeps separate keyboard stacks per screen. A child may request
     // encoding before drawing anything, then wait for an encoded keystroke.
@@ -425,7 +445,7 @@ priv fn Engine.relay_modes(mut e: Engine) {
         e.open()
     }
     let modes: vt.Modes = e.term.modes()
-    if e.local_mouse() {
+    if e.local_mouse() || (e.reviewing && e.local_mouse_allowed) {
         modes = vt.Modes.default()
         modes.set_mouse_tracking_bit(1002, true)
         modes.set_mouse_encoding_bit(1006, true)
@@ -439,7 +459,7 @@ priv fn Engine.relay_modes(mut e: Engine) {
 }
 
 /// Only animation ticks advance physics, synchronized-output timeouts and EOF.
-priv fn Engine.paint(mut e: Engine, animate: bool) {
+priv fn Engine.paint(mut e: Engine, animate: bool) needs { vt.Native } {
     let held: bool = e.term.modes().sync_output && e.hold < SYNC_HOLD_MAX
     if e.dirty && !held {
         e.hold = 0
@@ -453,40 +473,70 @@ priv fn Engine.paint(mut e: Engine, animate: bool) {
     if !e.opened && e.content { e.open() }
     if !e.command { e.relay_modes() }
     if e.opened {
-        if animate {
+        e.rend.underline_styles = e.underline_styles
+        e.rend.underline_colors = e.underline_colors
+        if animate && !e.reviewing {
             e.liquid.ambient()
             e.liquid.step()
             e.frames += 1
         }
         if animate || e.pixels.is_empty() { e.liquid.shade(e.alpha, mut e.pixels) }
-        e.rend.render(e.cur, e.pixels, e.graphemes, mut e.out)
-        if e.command && !e.eof {
-            // The liquid moves the host cursor even when the child frame is held.
+        e.rend.cursor_cell = .None
+        if e.command && !e.eof && !e.reviewing {
             if !held { e.displayed_cursor = .Some(e.term.cursor()) }
             if e.displayed_cursor is .Some(cursor) {
+                if cursor.visible && cursor.row < e.rows && cursor.col < e.cols {
+                    e.rend.cursor_cell = .Some(cursor.row * e.cols + cursor.col)
+                }
+            }
+        }
+        // Keep the host update held until its cursor and resting pen are back
+        // in place, rather than exposing the liquid brush's final position.
+        e.rend.finish_update = false
+        let wrote: u64 = e.rend.render(e.cur, e.pixels, e.graphemes, mut e.out)
+        if e.command && !e.eof && !e.reviewing {
+            // The liquid moves the host cursor even when the child frame is held.
+            if e.displayed_cursor is .Some(cursor) {
+                // The host cursor must not inherit the final liquid cell's SGR
+                // foreground, background, or attributes as its resting pen.
+                e.out.push_str("\x1b[0m")
+                e.rend.sgr_known = false
+                e.cursor_relay.sync(cursor, mut e.out)
                 e.out.push_str("\x1b[${cursor.row + 1};${cursor.col + 1}H")
                 e.out.push_str(if cursor.visible { "\x1b[?25h" } else { "\x1b[?25l" })
                 e.rend.pos_known = false
             }
         }
+        if e.reviewing {
+            e.out.push_str("\x1b[?25l\x1b[${e.rows};1H\x1b[0;7m")
+            let help: str = "[history ${e.term.scroll_offset()} | arrows/PgUp/PgDn | v select | y copy | [/] prompt | q live]"
+            let width: u64 = std.num.min(help.len(), e.cols)
+            e.out.push_str(help[0..width])
+            e.out.push_str("\x1b[0m")
+            e.rend.sgr_known = false
+            e.rend.pos_known = false
+        }
+        if wrote > 0 { e.out.push_str("\x1b[?2026l") }
     }
 }
 
-pub fn Engine.foreground(mut e: Engine) {
+pub fn Engine.foreground(mut e: Engine) needs { vt.Native } {
     e.paint(false)
 }
 
-pub fn Engine.tick(mut e: Engine) {
+/// A real animation frame, timestamped by the caller's monotonic clock.
+pub fn Engine.tick_at(mut e: Engine, now: u64) needs { vt.Native } {
     if e.done { return }
+    e.animation_time = std.num.max(now, e.animation_time)
     e.ingest()
     e.paint(true)
-    e.wind_down()
+    e.wind_down(e.animation_time)
 }
 
 /// A new terminal size: the emulator reflows, the pool sloshes into its new
 /// shape (see `Liquid.resized`), and the next frame repaints every cell, so
 /// nothing needs clearing.
-pub fn Engine.resize(mut e: Engine, rows: u64, cols: u64) {
+pub fn Engine.resize(mut e: Engine, rows: u64, cols: u64) needs { vt.Native } {
     if rows == e.rows && cols == e.cols {
         return
     }
@@ -500,6 +550,7 @@ pub fn Engine.resize(mut e: Engine, rows: u64, cols: u64) {
     if e.opts.theme != .Blood { e.rend.threshold = std.num.min(e.opts.threshold, 1) }
     e.cur = sample_frame(e.term, rows, cols)
     e.graphemes = sample_graphemes(e.term, e.cur, cols)
+    e.rend.links = sample_links(e.term, e.cur)
     e.delta.clear()
     // A command may have parsed its first output just before this resize.
     if !e.command { e.dirty = false }
@@ -512,4 +563,29 @@ pub fn Engine.abort(mut e: Engine) {
     e.raw_ok = false
     e.pending.clear()
     e.done = true
+}
+
+pub fn Engine.review(mut e: Engine, active: bool) needs { vt.Native } {
+    e.reviewing = active
+    e.term.clear_selection()
+    if !active { e.term.scroll(2, 0) }
+    e.dirty = true
+    e.rend.invalidate()
+    e.relay_modes()
+}
+
+pub fn Engine.scroll(mut e: Engine, kind: u32, delta: i64) needs { vt.Native } {
+    e.term.clear_selection()
+    e.term.scroll(kind, delta)
+    e.dirty = true
+    e.rend.invalidate()
+}
+
+pub fn Engine.suspend(mut e: Engine) { e.close() }
+
+pub fn Engine.resume(mut e: Engine) needs { vt.Native } {
+    e.open()
+    e.osc_relay.resume(mut e.out)
+    e.dirty = true
+    e.relay_modes()
 }

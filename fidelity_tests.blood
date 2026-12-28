@@ -1,0 +1,193 @@
+namespace lolblood
+
+test "underlines keep their style and color including on default-background spaces" {
+    provide { vt.Native } {
+        let t: vt.Terminal = vt.Terminal.new(2, 8)
+        defer vt.Terminal.close(move t)
+        t.feed_str("\x1b[4:3;58:2::12:34:56mA \x1b[4:5mB\x1b[0mC")
+        let samples: Vec<CellSample> = sample_frame(t, 2, 8)
+        assert samples[0].underline == 0x0C2238
+        assert (samples[0].attrs & ATTR_UNDERLINE_STYLE) == 3 << 8
+        let r: Renderer = Renderer.new(2, 8, false, 0)
+        let px: Vec<u32> = Vec.filled(32, 0x220000)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        r.render(samples, px, Map.new(), mut out)
+        let replay: vt.Terminal = vt.Terminal.new(2, 8)
+        defer vt.Terminal.close(move replay)
+        replay.feed(out.view_of())
+        let shown: Vec<CellSample> = sample_frame(replay, 2, 8)
+        for i in 0..3 {
+            assert shown[i].underline == samples[i].underline
+            assert shown[i].attrs == samples[i].attrs
+        }
+        assert shown[3].underline == DEFAULT_COLOR
+        assert shown[3].attrs == 0
+        out.clear()
+        samples[0].underline = 0xFF0000
+        assert r.render(samples, px, Map.new(), mut out) == 1
+        assert out.to_str()?.contains("58;2;255;0;0")
+    }
+}
+
+test "hyperlinks survive the renderer and never attach to surrounding liquid" {
+    provide { vt.Native } {
+        let t: vt.Terminal = vt.Terminal.new(2, 8)
+        defer vt.Terminal.close(move t)
+        t.feed_str("\x1b]8;;https://example.com/one\x1b\\AB\x1b]8;;\x1b\\Z")
+        let samples: Vec<CellSample> = sample_frame(t, 2, 8)
+        let r: Renderer = Renderer.new(2, 8, false, 0)
+        r.links = sample_links(t, samples)
+        let px: Vec<u32> = Vec.filled(32, 0x220000)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        r.render(samples, px, Map.new(), mut out)
+        let replay: vt.Terminal = vt.Terminal.new(2, 8)
+        defer vt.Terminal.close(move replay)
+        replay.feed(out.view_of())
+        let shown: Vec<CellSample> = sample_frame(replay, 2, 8)
+        assert replay.hyperlink(shown[0].link) == "https://example.com/one"
+        assert shown[2].link == 0
+        assert shown[3].link == 0
+        assert out.to_str()?.contains("\x1b]8;;\x1b\\")
+        out.clear()
+        t.feed_str("\x1b[H\x1b]8;;https://example.com/two\x1b\\AB\x1b]8;;\x1b\\")
+        let changed: Vec<CellSample> = sample_frame(t, 2, 8)
+        r.links = sample_links(t, changed)
+        assert r.render(changed, px, Map.new(), mut out) == 2
+        assert out.to_str()?.contains("https://example.com/two")
+    }
+}
+
+test "virtual cursor shape and color are published and cleaned up" {
+    provide { vt.Native } {
+        let e: Engine = Engine.for_command(4, 20, Options.default())
+        defer Engine.dispose(move e)
+        e.cursor_relay.original_shape = 4
+        e.cursor_relay.original_color = 0x112233
+        e.push(std.bytes.of_str("X\x1b[6 q\x1b]12;#abcdef\x07"))
+        e.tick()
+        assert e.out.to_str()?.contains("\x1b[6 q\x1b]12;rgb:ab/cd/ef\x1b\\")
+        e.out.clear()
+        e.abort()
+        assert e.out.to_str()?.contains("\x1b[4 q\x1b]12;rgb:11/22/33\x1b\\")
+    }
+}
+
+test "unrecognized XTGETTCAP names get an unsupported answer instead of Ghostty promises" {
+    provide { vt.Native } {
+        let t: vt.Terminal = vt.Terminal.new(2, 8)
+        defer vt.Terminal.close(move t)
+        t.profile(HOST_BASE | (1 << 40))
+        // TN, Smulx, and an unsupported overline capability Smol.
+        t.feed_str("\x1bP+q544e;536d756c78;536d6f6c\x1b\\")
+        let events: Vec<vt.Event> = []
+        t.drain_events(mut events)
+        let replies: std.bytes.Bytes = std.bytes.Bytes.new()
+        for event in events { if event is .Reply(bytes) { replies.push_bytes(bytes.view_of()) } }
+        let text: str = replies.to_str()?
+        assert text.contains("\x1bP1+r544E=")
+        assert text.contains("\x1bP1+r536D756C78=")
+        assert text.contains("\x1bP0+r536D6F6C\x1b\\")
+    }
+}
+
+test "legacy visual profile falls back to single uncolored underlines" {
+    let r: Renderer = Renderer.new(1, 2, false, 0)
+    r.underline_styles = false
+    r.underline_colors = false
+    let samples: Vec<CellSample> = blank_samples(1, 2)
+    samples[0] = CellSample { cp: 'X', width: 1, fg: DEFAULT_COLOR, bg: DEFAULT_COLOR, attrs: ATTR_UNDERLINE | (3 << 8), underline: 0x112233 }
+    let pixels: Vec<u32> = Vec.filled(4, 0x220000)
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    r.render(samples, pixels, Map.new(), mut out)
+    let text: str = out.to_str()?
+    assert !text.contains("4:3")
+    assert !text.contains("58;")
+    provide { vt.Native } {
+        let t: vt.Terminal = vt.Terminal.new(1, 2)
+        defer vt.Terminal.close(move t)
+        t.feed(out.view_of())
+        let shown: Vec<CellSample> = sample_frame(t, 1, 2)
+        assert shown[0].attrs == ATTR_UNDERLINE
+        assert shown[0].underline == DEFAULT_COLOR
+    }
+    out.clear()
+    samples[0].underline = 0x445566
+    assert r.render(samples, pixels, Map.new(), mut out) == 1
+    assert !out.to_str()?.contains("\x1b[m")
+}
+
+test "the host cursor sits on a real space rather than an inverted liquid half-block" {
+    provide { vt.Native } {
+        let r: Renderer = Renderer.new(1, 8, false, 254)
+        r.budget = 0
+        r.cursor_cell = .Some(2)
+        let samples: Vec<CellSample> = blank_samples(1, 8)
+        let pixels: Vec<u32> = Vec.filled(16, 0x220000)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        r.render(samples, pixels, Map.new(), mut out)
+        let host: vt.Terminal = vt.Terminal.new(1, 8)
+        defer vt.Terminal.close(move host)
+        host.feed(out.view_of())
+        let cells: Vec<vt.Cell> = host.cells()
+        assert cells[1].cp == HALF_BLOCK
+        assert cells[2].cp == ' '
+        assert cells[2].fg == DEFAULT_COLOR
+        assert cells[3].cp == HALF_BLOCK
+        out.clear()
+        r.cursor_cell = .Some(3)
+        assert r.render(samples, pixels, Map.new(), mut out) == 2
+        host.feed(out.view_of())
+        let moved: Vec<vt.Cell> = host.cells()
+        assert moved[2].cp == HALF_BLOCK
+        assert moved[3].cp == ' '
+        out.clear()
+        r.cursor_cell = .None
+        assert r.render(samples, pixels, Map.new(), mut out) == 1
+        out.clear()
+        r.flat = true
+        r.cursor_cell = .Some(2)
+        r.invalidate()
+        r.render(samples, pixels, Map.new(), mut out)
+        host.feed(out.view_of())
+        assert host.cells()[2].cp == ' '
+        assert host.cells()[2].fg == DEFAULT_COLOR
+    }
+}
+
+test "virtual cursor defaults inherit the host and survive resets" {
+    provide { vt.Native } {
+        let t: vt.Terminal = vt.Terminal.new(2, 8)
+        defer vt.Terminal.close(move t)
+        t.inherit_cursor(6, 0xF2CDCD)
+        assert t.cursor().shape == 6
+        assert t.cursor().color == 0xF2CDCD
+        t.feed_str("\x1b[2 q\x1b]12;#123456\x07")
+        assert t.cursor().shape == 2
+        assert t.cursor().color == 0x123456
+        t.feed_str("\x1b[0 q\x1b]112\x1b\\")
+        assert t.cursor().shape == 6
+        assert t.cursor().color == 0xF2CDCD
+        t.feed_str("\x1bc")
+        assert t.cursor().shape == 6
+        assert t.cursor().color == 0xF2CDCD
+    }
+}
+
+test "host cursor publication leaves a neutral pen instead of the liquid brush" {
+    provide { vt.Native } {
+        let e: Engine = Engine.for_command(4, 20, Options.default())
+        defer Engine.dispose(move e)
+        e.push(std.bytes.of_str("fish> "))
+        e.tick()
+        let host: vt.Terminal = vt.Terminal.new(4, 20)
+        defer vt.Terminal.close(move host)
+        host.feed(e.out.view_of())
+        assert host.cells()[6].cp == ' '
+        host.feed_str("\x1bP$$qm\x1b\\")
+        let events: Vec<vt.Event> = []
+        host.drain_events(mut events)
+        let pen: std.bytes.Bytes = std.bytes.Bytes.new()
+        for event in events { if event is .Reply(bytes) { pen.push_bytes(bytes.view_of()) } }
+        assert pen.to_str()?.contains("\x1bP1$$r0m\x1b\\")
+    }
+}

@@ -1,5 +1,10 @@
 namespace lolblood
 
+/// Fixed clock steps keep simulation tests independent of machine speed.
+pub fn Engine.tick(mut e: Engine) needs { vt.Native } {
+    e.tick_at(e.animation_time + 1000000000 / e.opts.fps)
+}
+
 priv fn bytes_of(s: str) -> Vec<u8> {
     std.bytes.of_str(s)
 }
@@ -15,7 +20,7 @@ priv fn glyphs(s: [CellSample]) -> u64 {
 }
 
 /// Tick until the engine hands the terminal back (bounded).
-priv fn run_out(mut e: Engine) -> u64 {
+priv fn run_out(mut e: Engine) -> u64 needs { vt.Native } {
     let ticks: u64 = 0
     while !e.finished() && ticks < 600 {
         e.tick()
@@ -28,8 +33,55 @@ priv fn out_text(e: Engine) -> str {
     std.text.from_utf8_slice(e.out.view_of()) catch { std.Malformed { .. } => "<malformed utf-8>" }
 }
 
+test "shutdown fade follows elapsed time even when animation frames are dropped" {
+    provide { vt.Native } {
+    for fps in [1u64, 30u64, 120u64] {
+        let opts: Options = Options.default()
+        opts.fps = fps
+        let e: Engine = Engine.for_command(4, 12, opts)
+        defer Engine.dispose(move e)
+        e.push(bytes_of("done"))
+        e.tick_at(10000000000)
+        e.end_input()
+        e.tick_at(11000000000)
+        e.tick_at(12500000000)
+        assert e.alpha == 1.0
+        assert !e.finished()
+        e.tick_at(12875000000)
+        assert e.alpha == 0.5
+        assert !e.finished()
+        e.tick_at(13250000000)
+        assert e.finished()
+        assert out_text(e).ends_with("\x1b[?1049l")
+    }
+    }
+}
+
+test "shutdown timing starts after pending input and tolerates repeated timestamps" {
+    provide { vt.Native } {
+    let e: Engine = Engine.new(4, 12, Options.default())
+    defer Engine.dispose(move e)
+    e.push(bytes_of("first\nsecond\nthird\nfourth\nfifth\nlast"))
+    e.end_input()
+    e.tick_at(10000000000)
+    assert !e.pending.is_empty()
+    e.tick_at(20000000000)
+    assert !e.finished()
+    while !e.pending.is_empty() { e.tick_at(20000000000) }
+    e.tick_at(20000000000)
+    e.tick_at(19000000000)
+    assert e.alpha == 1.0
+    assert !e.finished()
+    e.tick_at(23000000000)
+    assert e.finished()
+    assert out_text(e).ends_with("first\nsecond\nthird\nfourth\nfifth\nlast")
+    }
+}
+
 test "a full-screen program is shown on the alternate screen and the terminal is handed back" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(bytes_of("\x1b[?1049h\x1b[3;5Hhello"))
     e.tick()
     let first: str = out_text(e)
@@ -45,19 +97,24 @@ test "a full-screen program is shown on the alternate screen and the terminal is
     // the program's own bytes are not replayed: the show is all that was drawn
     assert all.ends_with("\x1b[?1049l")
     let replay: vt.Terminal = vt.Terminal.new(6, 20)
+    defer vt.Terminal.close(move replay)
     replay.feed(e.out.view_of())
     assert !replay.is_alt_screen()
     assert replay.modes().cursor_visible
     assert replay.modes().autowrap
+    }
 }
 
 test "every glyph the program drew is on screen, in place, over blood" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(8, 30, Options.default())
+    defer Engine.dispose(move e)
     e.push(bytes_of("\x1b[?1049h\x1b[2;3H\x1b[1;32mBLOOD\x1b[0m\x1b[5;10H~~~~~~~~"))
     for _t in 0..40 {
         e.tick()
     }
     let replay: vt.Terminal = vt.Terminal.new(8, 30)
+    defer vt.Terminal.close(move replay)
     replay.feed(e.out.view_of())
     let shown: Vec<CellSample> = sample_frame(replay, 8, 30)
     let source: Vec<CellSample> = sample_frame(e.term, 8, 30)
@@ -75,9 +132,11 @@ test "every glyph the program drew is on screen, in place, over blood" {
             assert red_of(shown[i].bg) >= blue_of(shown[i].bg)
         }
     }
+    }
 }
 
 test "bulk text is spread over time, completes, and ends on the same screen" {
+    provide { vt.Native } {
     let text: std.bytes.Bytes = std.bytes.Bytes.new()
     for i in 0..400 {
         text.push_str("line ")
@@ -85,6 +144,7 @@ test "bulk text is spread over time, completes, and ends on the same screen" {
         text.push_str("\r\n")
     }
     let e: Engine = Engine.new(10, 40, Options.default())
+    defer Engine.dispose(move e)
     e.push(text.view_of())
     e.tick()
     // the first tick showed a few lines, not the whole file
@@ -98,13 +158,16 @@ test "bulk text is spread over time, completes, and ends on the same screen" {
     assert ticks > 15
     assert ticks < 200
     let direct: vt.Terminal = vt.Terminal.new(10, 40)
+    defer vt.Terminal.close(move direct)
     direct.feed(text.view_of())
     for r in 0..10 {
         assert e.term.row_text(r) == direct.row_text(r)
     }
+    }
 }
 
 test "scrolling text never leaves a glyph from an earlier frame behind" {
+    provide { vt.Native } {
     let rows: u64 = 10
     let cols: u64 = 40
     let text: std.bytes.Bytes = std.bytes.Bytes.new()
@@ -116,7 +179,9 @@ test "scrolling text never leaves a glyph from an earlier frame behind" {
         text.push_str("\n")
     }
     let e: Engine = Engine.new(rows, cols, Options.default())
+    defer Engine.dispose(move e)
     let replay: vt.Terminal = vt.Terminal.new(rows, cols)
+    defer vt.Terminal.close(move replay)
     e.push(text.view_of())
     let wrong: u64 = 0
     for _t in 0..120 {
@@ -133,14 +198,17 @@ test "scrolling text never leaves a glyph from an earlier frame behind" {
         }
     }
     assert wrong == 0
+    }
 }
 
 test "a long backlog is spread evenly over its span instead of speeding up" {
+    provide { vt.Native } {
     let text: std.bytes.Bytes = std.bytes.Bytes.new()
     for _i in 0..2400 {
         text.push_str("0123456789\r\n")
     }
     let e: Engine = Engine.new(10, 40, Options.default())
+    defer Engine.dispose(move e)
     e.push(text.view_of())
     for _t in 0..60 {
         e.tick()
@@ -155,10 +223,13 @@ test "a long backlog is spread evenly over its span instead of speeding up" {
     let later: u64 = e.pending.len() / 12
     assert left - later > 550
     assert left - later < 650
+    }
 }
 
 test "text that fits a screen is shown at once, and --no-pace shows everything at once" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(10, 40, Options.default())
+    defer Engine.dispose(move e)
     e.push(bytes_of("one\r\ntwo\r\nthree\r\nfour\r\n"))
     e.tick()
     assert e.pending.len() == 0
@@ -170,14 +241,18 @@ test "text that fits a screen is shown at once, and --no-pace shows everything a
     }
     let o: Options = Options { fps: 30, flat: false, pace: false, speed: 90, threshold: 3 }
     let f: Engine = Engine.new(10, 40, o)
+    defer Engine.dispose(move f)
     f.push(big.view_of())
     f.tick()
     assert f.pending.len() == 0
+    }
 }
 
 test "engine carries liquid tuning through resize" {
+    provide { vt.Native } {
     let o: Options = Options { thickness: 2.0, splashiness: 0.0, drips: 2.5, ..Options.default() }
     let e: Engine = Engine.new(6, 20, o)
+    defer Engine.dispose(move e)
     assert e.liquid.thickness == 2.0
     assert e.liquid.splashiness == 0.0
     assert e.liquid.drips == 2.5
@@ -185,20 +260,26 @@ test "engine carries liquid tuning through resize" {
     assert e.liquid.thickness == 2.0
     assert e.liquid.splashiness == 0.0
     assert e.liquid.drips == 2.5
+    }
 }
 
 test "lines piped without carriage returns still start at the left edge" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(bytes_of("one\ntwo\nthree\n"))
     e.tick()
     assert e.term.row_text(0).starts_with("one")
     assert e.term.row_text(1).starts_with("two")
     assert e.term.row_text(2).starts_with("three")
     assert glyphs(e.cur) == 3 + 3 + 5
+    }
 }
 
 test "a frame the program is still drawing is held back until it completes" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(bytes_of("\x1b[?1049h\x1b[?2026h\x1b[2;2HHALF"))
     e.tick()
     assert glyphs(e.cur) == 0
@@ -207,15 +288,19 @@ test "a frame the program is still drawing is held back until it completes" {
     assert glyphs(e.cur) == 4
     // a source that never closes its frame is not held forever
     let stuck: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move stuck)
     stuck.push(bytes_of("\x1b[?1049h\x1b[?2026h\x1b[2;2HHALF"))
     for _t in 0..(SYNC_HOLD_MAX + 2) {
         stuck.tick()
     }
     assert glyphs(stuck.cur) == 4
+    }
 }
 
 test "plain text is handed back to the terminal after the show" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(bytes_of("hello\r\nworld\r\n"))
     e.end_input()
     let ticks: u64 = run_out(mut e)
@@ -225,25 +310,33 @@ test "plain text is handed back to the terminal after the show" {
     let text: str = out_text(e)
     assert text.starts_with("\x1b[?1049h")
     assert text.ends_with("\x1b[?1049lhello\r\nworld\r\n")
+    }
 }
 
 test "nothing is drawn for an empty stream and a blank one passes straight through" {
+    provide { vt.Native } {
     let none: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move none)
     none.end_input()
     none.tick()
     assert none.finished()
     assert none.out.len() == 0
     let blank: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move blank)
     blank.push(bytes_of("\n\n"))
     blank.end_input()
     run_out(mut blank)
     assert blank.finished()
     assert out_text(blank) == "\n\n"
+    }
 }
 
 test "a settled block of glyphs stirs the pool only once it moves" {
+    provide { vt.Native } {
     let moving: Engine = Engine.new(8, 60, Options.default())
+    defer Engine.dispose(move moving)
     let still: Engine = Engine.new(8, 60, Options.default())
+    defer Engine.dispose(move still)
     moving.push(bytes_of("\x1b[?1049h"))
     still.push(bytes_of("\x1b[?1049h"))
     for row in 3..6 {
@@ -268,10 +361,13 @@ test "a settled block of glyphs stirs the pool only once it moves" {
         }
     }
     assert moving.liquid.energy() > still.liquid.energy() * 1.5
+    }
 }
 
 test "resizing repaints the whole new screen with the glyphs where they were" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(bytes_of("\x1b[?1049h\x1b[2;4HTIDE"))
     for _t in 0..5 {
         e.tick()
@@ -282,16 +378,20 @@ test "resizing repaints the whole new screen with the glyphs where they were" {
     // every cell is drawn over, so the screen is never blanked first
     assert !out_text(e).contains("\x1b[2J")
     let replay: vt.Terminal = vt.Terminal.new(8, 30)
+    defer vt.Terminal.close(move replay)
     replay.feed(e.out.view_of())
     let shown: Vec<CellSample> = sample_frame(replay, 8, 30)
     assert shown[1 * 30 + 3].cp == 0x54
     assert shown[1 * 30 + 6].cp == 0x45
     // every other cell is open water again
     assert shown[7 * 30 + 29].cp == HALF_BLOCK
+    }
 }
 
 test "line feeds still return the carriage after a reset or a mode change mid-chunk" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     // fewer lines than the screen has rows: all of it is fed in one tick
     e.push(bytes_of("one\x1bctwo\nthree\x1b[20lfour\nfive\n"))
     e.tick()
@@ -300,10 +400,13 @@ test "line feeds still return the carriage after a reset or a mode change mid-ch
     assert s[1 * 20].cp == 0x74
     assert s[1 * 20 + 5].cp == 0x66
     assert s[2 * 20].cp == 0x66
+    }
 }
 
 test "a transcript longer than the replay cap keeps its last whole lines" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     let line: str = "row of the transcript, padded out to sixty-four bytes long.....\n"
     assert line.len() == 64
     let chunk: std.bytes.Bytes = std.bytes.Bytes.new()
@@ -322,13 +425,17 @@ test "a transcript longer than the replay cap keeps its last whole lines" {
     let kept: [u8] = e.raw.view_of()
     assert std.bytes.of_str(line).view_of() == kept[0..64]
     assert std.bytes.of_str("the end\n").view_of() == kept[(kept.len() - 8)..kept.len()]
+    }
 }
 
 test "a signal gives the terminal back at once and delivers nothing" {
+    provide { vt.Native } {
     let e: Engine = Engine.new(6, 20, Options.default())
+    defer Engine.dispose(move e)
     e.push(bytes_of("plain text\r\n"))
     e.tick()
     e.abort()
     assert e.finished()
     assert out_text(e).ends_with("\x1b[?1049l")
+    }
 }

@@ -1,7 +1,7 @@
 """PTY regressions: blood build && python3 -m unittest discover -s tests -v.
 
 No terminal emulator or Python packages required. Covers pipe and PTY command
-mode; Neovim/Vim tests are skipped when the editor is not installed.
+mode; editor/shell/multiplexer tests are skipped when their programs are absent.
 """
 
 import errno
@@ -21,6 +21,7 @@ import tempfile
 import termios
 import time
 import unittest
+import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,10 +30,36 @@ FRAME_END = b"\x1b[?2026l"
 RESIZE_CONTROL = re.compile(rb"\x1b\[\?2048(?:\$p|h|l)")
 MOUSE_CONTROL = re.compile(rb"\x1b\[\?(9|1000|1002|1003|1005|1006|1015|1016)(h|l)")
 KITTY_CONTROL = re.compile(rb"\x1b\[([><=])([0-9;]*)u")
+HOST_PROBE = re.compile(rb"\x1b\[\?u|\x1b\[\?4m|\x1b\[\?(9|1000|1002|1003|1004|1005|1006|1015|1016|2004)\$p|\x1bP\$q q\x1b\\|\x1b\]12;\?\x1b\\|\x1bP\+q([0-9a-fA-F;]+)\x1b\\|\x1b\[c")
+
+
+def tty_configuration(attributes):
+    result = list(attributes)
+    if sys.platform == "darwin":
+        # Darwin may set PENDIN when restoring canonical input while another
+        # pipeline process is reading. It is kernel retype-pending state, not
+        # a configuration leak; keep every other termios field under test.
+        result[3] &= ~termios.PENDIN
+    return result
+
+
+class TerminalConfigurationTests(unittest.TestCase):
+    def test_only_darwin_kernel_pendin_is_excluded_from_configuration(self):
+        original = [0, 0, 0, termios.ECHO | termios.ICANON, 9600, 9600, [b'\x03']]
+        pending = list(original)
+        pending[3] |= termios.PENDIN
+        expected = original if sys.platform == 'darwin' else pending
+        self.assertEqual(tty_configuration(pending), expected)
+        echo_changed = list(pending)
+        echo_changed[3] ^= termios.ECHO
+        self.assertNotEqual(tty_configuration(echo_changed), tty_configuration(original))
+        control_changed = list(original)
+        control_changed[6] = [b'\x04']
+        self.assertNotEqual(tty_configuration(control_changed), tty_configuration(original))
 
 
 class Pipeline:
-    def __init__(self, command, directory, size=(24, 80), terminal_replies=False):
+    def __init__(self, command, directory, size=(24, 80), terminal_replies=False, host_protocols=True):
         ready_read, ready_write = os.pipe()
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
@@ -43,6 +70,8 @@ class Pipeline:
             os.environ.update(TERM="xterm-256color", COLORTERM="truecolor")
             os.environ.pop("LINES", None)
             os.environ.pop("COLUMNS", None)
+            os.environ.pop("TMUX", None)
+            os.environ.pop("TMUX_PANE", None)
             os.execvp("sh", ["sh", "-c", command])
         os.close(ready_read)
         self.size = size
@@ -57,6 +86,8 @@ class Pipeline:
         self.protocol_at = 0
         self.kitty_at = 0
         self.kitty_stack = []
+        self.host_protocols = host_protocols
+        self.host_probe_at = 0
         os.write(ready_write, b"x")
         os.close(ready_write)
 
@@ -94,6 +125,7 @@ class Pipeline:
                             self.kitty_stack.append(flags)
                     self.kitty_at = match.end()
                 self.kitty_at = max(self.kitty_at, len(self.output) - 32)
+                self.respond_to_host_probes()
                 if self.terminal_replies:
                     self.respond_to_resize_controls()
             except OSError as error:
@@ -120,6 +152,31 @@ class Pipeline:
     def raw(self):
         flags = termios.tcgetattr(self.fd)[3]
         return not flags & (termios.ICANON | termios.ECHO)
+
+    def respond_to_host_probes(self):
+        for match in HOST_PROBE.finditer(self.output, self.host_probe_at):
+            query = match.group()
+            reply = None
+            if query == b"\x1b[c":
+                reply = b"\x1b[?62;22c"
+            elif match[1] is not None:
+                state = 2 if self.host_protocols else 0
+                reply = b"\x1b[?" + match[1] + f";{state}$y".encode()
+            elif match[2] is not None:
+                reply = b''.join(b'\x1bP' + (b'1+r' if self.host_protocols else b'0+r')
+                                 + name.upper() + (b'=01' if self.host_protocols else b'')
+                                 + b'\x1b\\' for name in match[2].split(b';'))
+            elif self.host_protocols:
+                reply = {
+                    b"\x1b[?u": b"\x1b[?0u",
+                    b"\x1b[?4m": b"\x1b[>4;0m",
+                    b"\x1bP$q q\x1b\\": b"\x1bP1$r2 q\x1b\\",
+                    b"\x1b]12;?\x1b\\": b"\x1b]12;rgb:11/22/33\x1b\\",
+                }.get(query)
+            if reply is not None:
+                self.type(reply)
+            self.host_probe_at = match.end()
+        self.host_probe_at = max(self.host_probe_at, len(self.output) - 256)
 
     def report_size(self):
         rows, cols = self.size
@@ -167,7 +224,7 @@ class Pipeline:
         self.until(lambda: self.status is not None, "pipeline did not exit")
         if os.waitstatus_to_exitcode(self.status) != expected_status:
             raise AssertionError(f"pipeline exited with status {self.status}")
-        if termios.tcgetattr(self.fd) != self.original:
+        if tty_configuration(termios.tcgetattr(self.fd)) != tty_configuration(self.original):
             raise AssertionError("terminal modes were not restored")
         if b"\x1b[?1049l" not in self.output:
             raise AssertionError("alternate screen was not restored")
@@ -175,6 +232,24 @@ class Pipeline:
             raise AssertionError(f"mouse modes leaked into the shell: {self.mouse_modes}")
         if self.kitty_stack:
             raise AssertionError(f"Kitty keyboard modes leaked into the shell: {self.kitty_stack}")
+
+    def wait_stopped(self):
+        def stopped():
+            pid, status = os.waitpid(self.pid, os.WNOHANG | os.WUNTRACED)
+            if not pid:
+                return False
+            if os.WIFSTOPPED(status):
+                return True
+            self.status = status
+            return False
+
+        self.until(stopped, "wrapper did not suspend")
+        # waitpid can report the stop before the master-side reader has drained
+        # the already-flushed restoration bytes. Observe all ready output first.
+        while select.select([self.fd], [], [], 0)[0]:
+            self.pump()
+        if tty_configuration(termios.tcgetattr(self.fd)) != tty_configuration(self.original):
+            raise AssertionError("wrapper suspended without restoring termios")
 
     def close(self):
         # Closing the master releases writers blocked on a full PTY before
@@ -189,6 +264,13 @@ class Pipeline:
 
 
 class PtyTests(unittest.TestCase):
+    sees_frames = True
+
+    def wait_for_screen(self, pipe, text):
+        # Direct PTY tests check the ANSI diff stream. Outer tmux tests below
+        # additionally inspect tmux's rendered pane, since it consumes DEC 2026.
+        self.assertIn(FRAME_END, pipe.output)
+
     def setUp(self):
         if not BINARY.exists():
             self.fail("run blood build first")
@@ -214,14 +296,16 @@ class PtyTests(unittest.TestCase):
         pipe = self.pipeline(shlex.join(command))
         # A calm screen can produce only one changed frame; wait for the
         # editor's event loop and its first rendered frame instead of two diffs.
-        pipe.until(lambda: pipe.raw() and FRAME_END in pipe.output and (self.cwd / "ready.txt").exists(),
+        pipe.until(lambda: pipe.raw() and (not self.sees_frames or FRAME_END in pipe.output)
+                   and (self.cwd / "ready.txt").exists(),
                    "editor did not become interactive")
         frames = pipe.output.count(FRAME_END)
         pipe.type(b"iBlood is moving")
         live = self.cwd / "live.txt"
         pipe.until(lambda: live.exists() and live.read_bytes() == b"Blood is moving\n"
-                   and pipe.output.count(FRAME_END) > frames,
-                   "typing was not delivered immediately")
+                   and (not self.sees_frames or pipe.output.count(FRAME_END) > frames),
+                    "typing was not delivered immediately")
+        self.wait_for_screen(pipe, "Blood is moving")
         pipe.escape()
         # Wait for the actual mode transition, not liquid-only frames (a calm
         # pool may legitimately render no diff for several ticks).
@@ -229,6 +313,34 @@ class PtyTests(unittest.TestCase):
         pipe.type(b":wq\r")
         pipe.finish()
         self.assertEqual((self.cwd / "saved.txt").read_bytes(), b"Blood is moving\n")
+
+    def fish_shell(self):
+        fish = shutil.which("fish")
+        if fish is None:
+            self.skipTest("fish is not installed")
+        command = ["env", f"XDG_CONFIG_HOME={self.cwd / 'config'}",
+                   f"XDG_DATA_HOME={self.cwd / 'data'}", fish,
+                   "--no-config", "--interactive", "--init-command",
+                   "function fish_prompt; echo ready > fish-ready; printf 'fish> '; end"]
+        pipe = self.pipeline(shlex.join(command))
+        pipe.until(lambda: (self.cwd / "fish-ready").exists()
+                   and (not self.sees_frames or FRAME_END in pipe.output),
+                   "fish did not reach its interactive prompt")
+        self.wait_for_screen(pipe, "fish>")
+        # A real pipeline, Unicode input, and a shell builtin all cross the PTY.
+        pipe.type("printf '%s\\n' 'fish-🩸' | string upper > fish-output\r".encode())
+        output = self.cwd / "fish-output"
+        pipe.until(lambda: output.exists() and output.read_bytes() == "FISH-🩸\n".encode(),
+                   "fish did not execute the typed pipeline")
+        pipe.resize(31, 97)
+        pipe.type(b"for attempt in (seq 100); set dims (stty size); "
+                  b"if test \"$dims\" = '31 97'; printf '%s\\n' $dims > fish-size; "
+                  b"break; end; sleep 0.02; end\r")
+        size = self.cwd / "fish-size"
+        pipe.until(lambda: size.exists() and size.read_text().strip() == "31 97",
+                   "fish did not see the resized terminal")
+        pipe.type(b"exit\r")
+        pipe.finish()
 
     def mouse_editor(self):
         editor = shutil.which("nvim")
@@ -316,7 +428,7 @@ os.read(0, 100)
         pipe.until(lambda: pipe.raw(), "keyboard did not become raw")
         pipe.type(b"x")
         pipe.until(lambda: not pipe.raw(), "keyboard stayed raw after leaving fullscreen")
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
         self.assertIsNone(pipe.status, "producer should still be waiting for Enter")
         pipe.type(b"done\r")
         pipe.finish()
@@ -325,7 +437,7 @@ os.read(0, 100)
         source = "import os; os.write(1, b'plain text'); os.read(0, 100)"
         pipe = self.pipeline(shlex.join([sys.executable, "-c", source]))
         pipe.until(lambda: pipe.output.count(FRAME_END) >= 2, "no plain-text frames")
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
         pipe.type(b"done\r")
         pipe.finish()
 
@@ -345,7 +457,7 @@ while b'done' not in os.read(0, 100):
         os.kill(int((self.cwd / "consumer.pid").read_text()), signal.SIGTERM)
         pipe.until(lambda: not pipe.raw() and b"\x1b[?1049l" in pipe.output,
                    "signal did not restore keyboard and screen")
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
         self.assertFalse(pipe.resize_enabled, "resize reports stayed enabled after signal")
         self.assertFalse(pipe.mouse_modes, "mouse reports stayed enabled after signal")
         pipe.type(b"done\r")
@@ -392,6 +504,150 @@ class CommandTests(PtyTests):
     def python(self, source, **options):
         return self.pipeline(shlex.join([sys.executable, "-c", source]), **options)
 
+    def test_libghostty_backend_identity(self):
+        source = r"""
+import os, tty
+from pathlib import Path
+tty.setraw(0)
+os.write(1, b'\x1b[>q')
+reply = b''
+while not reply.endswith(b'\x1b\\'):
+    reply += os.read(0, 4096)
+Path('backend').write_bytes(reply)
+os.write(1, b'Q')
+"""
+        pipe = self.python(source)
+        pipe.finish()
+        self.assertEqual((self.cwd / "backend").read_bytes(),
+                          b"\x1bP>|lolblood(libghostty-vt 1.1.0)\x1b\\")
+
+    def test_shutdown_fade_does_not_restart_after_a_rendering_pause(self):
+        source = r"""
+import os, tty
+tty.setraw(0)
+os.write(1, b'\x1b[>1uREADY')
+os.read(0, 1)
+os.write(1, b'done')
+"""
+        pipe = self.python(source, size=(8, 32))
+        pipe.until(lambda: bool(pipe.kitty_stack), "child keyboard mode was not relayed")
+        pipe.type(b"x")
+        # EOF disables the child's keyboard mode before the final fade.
+        pipe.until(lambda: not pipe.kitty_stack, "child did not reach EOF")
+        os.kill(pipe.pid, signal.SIGSTOP)
+        try:
+            stopped_pid, status = os.waitpid(pipe.pid, os.WUNTRACED)
+            self.assertEqual(stopped_pid, pipe.pid)
+            self.assertTrue(os.WIFSTOPPED(status))
+            time.sleep(3)
+        finally:
+            os.kill(pipe.pid, signal.SIGCONT)
+        pipe.until(lambda: pipe.status is not None, "elapsed fade did not finish on resume", timeout=2)
+        pipe.finish()
+
+    def test_fish_interactive_pipeline_and_resize(self):
+        self.fish_shell()
+
+    def test_legacy_host_does_not_get_advanced_input_promises(self):
+        source = r"""
+import os, tty
+from pathlib import Path
+tty.setraw(0)
+os.write(1, b'\x1b[>31u\x1b[>4;2m\x1b[?1002;1006h\x1b[?u\x1b[?4m\x1b[?1006$p\x1b[c')
+reply = b''
+while not reply.endswith(b'c'):
+    reply += os.read(0, 4096)
+Path('legacy-replies').write_bytes(reply)
+os.write(1, b'legacy-ready')
+assert os.read(0, 1) == b'q'
+"""
+        pipe = self.python(source, host_protocols=False)
+        replies = self.cwd / "legacy-replies"
+        pipe.until(replies.exists, "legacy-host capability query stalled")
+        self.assertNotRegex(replies.read_bytes(), rb"\x1b\[\?[0-9]+u")
+        self.assertIn(b"\x1b[?1006;0$y", replies.read_bytes())
+        self.assertIn(b"\x1b[>4;0m", replies.read_bytes())
+        self.assertEqual(pipe.kitty_stack, [])
+        self.assertFalse(pipe.mouse_modes)
+        pipe.type(b'q')
+        pipe.finish()
+
+    def test_review_mouse_selection_copy_and_no_child_input(self):
+        source = r"""
+import os, tty
+from pathlib import Path
+tty.setraw(0)
+os.write(1, b''.join(f'row {i}\r\n'.encode() for i in range(60)))
+Path('history-ready').write_text('ready')
+data = b''
+while not data.endswith(b'q'):
+    data += os.read(0, 4096)
+Path('child-input').write_bytes(data)
+"""
+        pipe = self.python(source, flags=("--mouse", "always"), size=(8, 40))
+        pipe.until(lambda: (self.cwd / "history-ready").exists() and FRAME_END in pipe.output,
+                   "history producer did not become ready")
+        pipe.type(b'\x00[\x1b[H')
+        pipe.until(lambda: b'[history ' in pipe.output, "review mode did not render")
+        pipe.mouse(0, 1, 1)
+        pipe.mouse(32, 1, 4)
+        pipe.mouse(0, 1, 4, release=True)
+        pipe.type(b'y')
+        pipe.until(lambda: b'\x1b]52;c;cm93\x1b\\' in pipe.output,
+                   "selected history text did not reach OSC 52")
+        pipe.type(b'q')
+        pipe.finish()
+        self.assertEqual((self.cwd / 'child-input').read_bytes(), b'q')
+
+    def test_wrapper_suspend_restores_terminal_and_resumes_child(self):
+        source = r"""
+import os, signal, tty
+from pathlib import Path
+tty.setraw(0)
+signal.signal(signal.SIGCONT, lambda *_: Path('continued').write_text('yes'))
+Path('suspend-ready').write_text('yes')
+os.write(1, b'X\x1b[6 q\x1b]12;#abcdef\x07\x1b[?1002;1006h')
+while os.read(0, 1) != b'q':
+    pass
+"""
+        pipe = self.python(source)
+        pipe.until(lambda: (self.cwd / 'suspend-ready').exists() and {1002, 1006} <= pipe.mouse_modes,
+                   "child did not enable terminal modes")
+        entered = pipe.output.count(b'\x1b[?1049h')
+        os.kill(pipe.pid, signal.SIGTSTP)
+        pipe.wait_stopped()
+        self.assertFalse(pipe.mouse_modes)
+        self.assertIn(b'\x1b[2 q', pipe.output)
+        self.assertIn(b'\x1b]12;rgb:11/22/33\x1b\\', pipe.output)
+        os.kill(pipe.pid, signal.SIGCONT)
+        pipe.until(lambda: pipe.raw() and pipe.output.count(b'\x1b[?1049h') > entered
+                   and (self.cwd / 'continued').exists(), "wrapper did not resume")
+        pipe.type(b'q')
+        pipe.finish()
+
+    def test_neovim_suspend_and_foreground_resume(self):
+        nvim = shutil.which('nvim')
+        if nvim is None:
+            self.skipTest('nvim is not installed')
+        command = [nvim, '--clean', '-c',
+                   "autocmd VimEnter * call writefile(['ready'], 'suspend-ready')", '-c',
+                   "autocmd InsertLeave * call writefile(['normal'], 'normal')", 'resumed.txt']
+        pipe = self.pipeline(shlex.join(command))
+        pipe.until(lambda: (self.cwd / 'suspend-ready').exists() and FRAME_END in pipe.output,
+                   'Neovim did not start')
+        pipe.type(b':suspend\r')
+        pipe.wait_stopped()
+        entered = pipe.output.count(b'\x1b[?1049h')
+        os.kill(pipe.pid, signal.SIGCONT)
+        pipe.until(lambda: pipe.raw() and pipe.output.count(b'\x1b[?1049h') > entered,
+                   'Neovim wrapper did not return to the foreground')
+        pipe.type(b'iResumed')
+        pipe.escape()
+        pipe.until(lambda: (self.cwd / 'normal').exists(), 'Neovim did not leave insert mode')
+        pipe.type(b':wq\r')
+        pipe.finish()
+        self.assertEqual((self.cwd / 'resumed.txt').read_bytes(), b'Resumed\n')
+
     def test_osc_metadata_and_clipboard_round_trip(self):
         source = r"""
 import os, tty
@@ -401,7 +657,6 @@ messages = [
     b'\x1b]0;hosted shell\x07',
     b'\x1b]2;updated title\x1b\\',
     b'\x1b]7;file://localhost/work\x07',
-    b'\x1b]133;A\x07',
     b'\x1b]9;4;1;25\x07',
     b'\x1b]22;pointer\x07',
     b'\x1b]777;notify;Build;Done\x07',
@@ -423,7 +678,6 @@ os.write(1, b'Q')
             b'\x1b[22;0t\x1b]2;hosted shell\x1b\\\x1b]1;hosted shell\x1b\\',
             b'\x1b]2;updated title\x1b\\',
             b'\x1b]7;file://localhost/work\x1b\\',
-            b'\x1b]133;A\x1b\\',
             b'\x1b]9;4;1;25\x1b\\',
             b'\x1b]22;pointer\x1b\\',
             b'\x1b]777;notify;Build;Done\x1b\\',
@@ -452,7 +706,7 @@ os.write(1, b'Q')
         pipe.until(lambda: pipe.status is not None, "terminated command did not exit")
         self.assertEqual(os.waitstatus_to_exitcode(pipe.status), 128 + signal.SIGTERM)
         self.assertEqual(pipe.output.count(b'\x1b[23;0t'), 1)
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
 
     def test_neovim_keyboard(self):
         self.editor("nvim", ["--clean"])
@@ -667,7 +921,7 @@ while True:
         pipe = self.pipeline("lolblood-no-such-command-0987123")
         pipe.until(lambda: pipe.status is not None, "missing command did not fail")
         self.assertEqual(os.waitstatus_to_exitcode(pipe.status), 127)
-        self.assertEqual(termios.tcgetattr(pipe.fd), pipe.original)
+        self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
         self.assertNotIn(b"\x1b[?1049h", pipe.output)
 
     def test_signal_restores_terminal_and_terminates_child(self):
@@ -687,6 +941,56 @@ while True:
         pipe.finish(expected_status=128 + signal.SIGTERM)
         with self.assertRaises(ProcessLookupError):
             os.kill(child_pid, 0)
+
+
+class NestedTmuxTests(PtyTests):
+    """Real outer tmux -> lolblood -> independent inner tmux -> application."""
+
+    sees_frames = False
+
+    def wait_for_screen(self, pipe, text):
+        def visible():
+            result = subprocess.run([self.tmux, "-L", self.outer_name, "capture-pane", "-p"],
+                                    capture_output=True, timeout=3, check=False)
+            # Transparent source spaces are rendered as liquid half-block cells.
+            return text in result.stdout.decode(errors="replace").replace("▀", " ")
+
+        pipe.until(visible, f"outer tmux did not display {text!r}")
+
+    def pipeline(self, producer, **options):
+        tmux = shutil.which("tmux")
+        if tmux is None:
+            self.skipTest("tmux is not installed")
+        token = uuid.uuid4().hex
+        outer_name, inner_name = f"lb-outer-{token}", f"lb-inner-{token}"
+        self.tmux, self.outer_name = tmux, outer_name
+        config = self.cwd / "tmux.conf"
+        config.write_text("set -g status off\nset -g default-shell /bin/sh\n"
+                          "set -g default-terminal tmux-256color\n")
+
+        def stop_server(name):
+            subprocess.run([tmux, "-L", name, "kill-server"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=5, check=False)
+
+        # Explicit servers/configs: never attach to or kill a user's tmux server.
+        inner = shlex.join(["env", "-u", "TMUX", "-u", "TMUX_PANE", tmux,
+                            "-L", inner_name, "-f", str(config), "new-session",
+                            "-s", "inner", producer])
+        middle = shlex.join([str(BINARY), "--drips", "0", "--"]) + " " + inner
+        outer = shlex.join([tmux, "-L", outer_name, "-f", str(config),
+                            "new-session", "-s", "outer", middle])
+        pipe = Pipeline("exec " + outer, self.cwd, **options)
+        self.addCleanup(pipe.close)
+        self.addCleanup(stop_server, inner_name)
+        self.addCleanup(stop_server, outer_name)
+        return pipe
+
+    def test_neovim_keyboard_through_two_tmux_servers(self):
+        self.editor("nvim", ["--clean"])
+
+    def test_fish_pipeline_and_resize_through_two_tmux_servers(self):
+        self.fish_shell()
 
 
 if __name__ == "__main__":

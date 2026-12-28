@@ -14,14 +14,15 @@ priv fn plain(cp: u32) -> CellSample {
     CellSample { cp: cp, width: 1, fg: DEFAULT_COLOR, bg: DEFAULT_COLOR, attrs: 0 }
 }
 
-priv fn term(rows: u64, cols: u64) -> vt.Terminal {
+priv fn term(rows: u64, cols: u64) -> vt.Terminal needs { vt.Native } {
     vt.Terminal.new(rows, cols)
 }
 
 /// Replay `bytes` into a fresh VT and check every cell against what the
 /// renderer meant to draw.
-priv fn matches_screen(bytes: [u8], samples: [CellSample], pixels: [u32], flat: bool, rows: u64, cols: u64) -> bool {
+priv fn matches_screen(bytes: [u8], samples: [CellSample], pixels: [u32], flat: bool, rows: u64, cols: u64) -> bool needs { vt.Native } {
     let replay: vt.Terminal = term(rows, cols)
+    defer vt.Terminal.close(move replay)
     replay.feed(bytes)
     let got: Vec<CellSample> = sample_frame(replay, rows, cols)
     let ok: bool = true
@@ -94,6 +95,7 @@ test "drift is ranked below 255; real changes and glyph changes are always 255" 
 }
 
 test "a first frame paints every cell exactly as intended" {
+    provide { vt.Native } {
     let rows: u64 = 4
     let cols: u64 = 12
     let r: Renderer = Renderer.new(rows, cols, false, 0)
@@ -109,6 +111,7 @@ test "a first frame paints every cell exactly as intended" {
     let text: str = std.text.from_utf8_slice(out.view_of())?
     assert text.starts_with("\x1b[?2026h")
     assert text.ends_with("\x1b[?2026l")
+    }
 }
 
 test "an unchanged frame writes nothing; only moved cells are rewritten" {
@@ -133,10 +136,12 @@ test "an unchanged frame writes nothing; only moved cells are rewritten" {
 }
 
 test "the diff stream reproduces a changing screen on a fresh terminal" {
+    provide { vt.Native } {
     let rows: u64 = 5
     let cols: u64 = 16
     let r: Renderer = Renderer.new(rows, cols, false, 0)
     let live: vt.Terminal = term(rows, cols)
+    defer vt.Terminal.close(move live)
     for step in 0..6 {
         // a few glyphs wander, the water ripples a little
         let s: Vec<CellSample> = blank_samples(rows, cols)
@@ -162,9 +167,11 @@ test "the diff stream reproduces a changing screen on a fresh terminal" {
             }
         }
     }
+    }
 }
 
 test "pen changes are minimal and attributes reset cleanly" {
+    provide { vt.Native } {
     let r: Renderer = Renderer.new(1, 6, false, 0)
     let samples: Vec<CellSample> = blank_samples(1, 6)
     samples[0] = CellSample { cp: 0x42, width: 1, fg: 0x00CD00, bg: DEFAULT_COLOR, attrs: ATTR_BOLD }
@@ -184,13 +191,16 @@ test "pen changes are minimal and attributes reset cleanly" {
     assert text.contains("\x1b[0;")
     assert matches_screen(out.view_of(), samples, px, false, 1, 6)
     let replay: vt.Terminal = term(1, 6)
+    defer vt.Terminal.close(move replay)
     replay.feed(out.view_of())
-    let st: vt.Style = replay.style_at(0, 2)
+    let st: vt.Cell = replay.style_at(0, 2)
     assert st.has_attr(vt.ATTR_BOLD) == false
     assert replay.style_at(0, 1).has_attr(vt.ATTR_BOLD)
+    }
 }
 
 test "wide glyphs take two columns and the cursor math stays in step" {
+    provide { vt.Native } {
     let rows: u64 = 2
     let cols: u64 = 8
     let r: Renderer = Renderer.new(rows, cols, false, 0)
@@ -204,12 +214,15 @@ test "wide glyphs take two columns and the cursor math stays in step" {
     // the tail cell is never written on its own
     assert wrote == rows * cols - 1
     assert matches_screen(out.view_of(), samples, px, false, rows, cols)
+    }
 }
 
 test "grapheme clusters are drawn whole and the rest of the row stays in place" {
+    provide { vt.Native } {
     let rows: u64 = 2
     let cols: u64 = 12
     let source: vt.Terminal = term(rows, cols)
+    defer vt.Terminal.close(move source)
     // a wide emoji with VS16, a flag, and an e with a combining accent
     source.feed(std.bytes.of_str("A\u{2764}\u{FE0F}BC\u{1F1FA}\u{1F1F8}D\r\ncafe\u{301}!"))
     let samples: Vec<CellSample> = sample_frame(source, rows, cols)
@@ -221,6 +234,7 @@ test "grapheme clusters are drawn whole and the rest of the row stays in place" 
     r.render(samples, px, graphemes, mut out)
     assert matches_screen(out.view_of(), samples, px, false, rows, cols)
     let replay: vt.Terminal = term(rows, cols)
+    defer vt.Terminal.close(move replay)
     replay.feed(out.view_of())
     assert replay.row_text(0).starts_with("A\u{2764}\u{FE0F}BC\u{1F1FA}\u{1F1F8}D")
     assert replay.row_text(1).starts_with("cafe\u{301}!")
@@ -228,9 +242,11 @@ test "grapheme clusters are drawn whole and the rest of the row stays in place" 
     // follows: the next cell is placed absolutely
     let text: str = std.text.from_utf8_slice(out.view_of())?
     assert text.contains("\u{2764}\u{FE0F}\x1b[1;4H")
+    }
 }
 
 test "an underline on a painted blank is drawn in the text color" {
+    provide { vt.Native } {
     let r: Renderer = Renderer.new(1, 4, false, 0)
     let samples: Vec<CellSample> = blank_samples(1, 4)
     samples[0] = CellSample { cp: 0x41, width: 1, fg: 0x00CD00, bg: DEFAULT_COLOR, attrs: 0 }
@@ -239,6 +255,7 @@ test "an underline on a painted blank is drawn in the text color" {
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     r.render(samples, px, Map.new(), mut out)
     let replay: vt.Terminal = term(1, 4)
+    defer vt.Terminal.close(move replay)
     replay.feed(out.view_of())
     let got: Vec<CellSample> = sample_frame(replay, 1, 4)
     assert got[1].fg == 0xEE2222
@@ -247,9 +264,11 @@ test "an underline on a painted blank is drawn in the text color" {
     let had: Target = target_for(samples[1], px[1], px[5], false)
     samples[1] = CellSample { cp: 0, width: 1, fg: 0x22EE22, bg: 0x0000FF, attrs: ATTR_UNDERLINE }
     assert target_error(had, target_for(samples[1], px[1], px[5], false)) == 255
+    }
 }
 
 test "the last column does not leave the cursor in an unknown place" {
+    provide { vt.Native } {
     let rows: u64 = 3
     let cols: u64 = 5
     let r: Renderer = Renderer.new(rows, cols, false, 0)
@@ -266,14 +285,17 @@ test "the last column does not leave the cursor in an unknown place" {
     let next: std.bytes.Bytes = std.bytes.Bytes.new()
     assert r.render(samples, px, Map.new(), mut next) == 2
     let replay: vt.Terminal = term(rows, cols)
+    defer vt.Terminal.close(move replay)
     replay.feed(out.view_of())
     replay.feed(next.view_of())
     let got: Vec<CellSample> = sample_frame(replay, rows, cols)
     assert got[1 * 5 + 4].cp == 0x53
     assert got[2 * 5 + 0].cp == 0x54
+    }
 }
 
 test "flat mode paints one color per cell and no half blocks" {
+    provide { vt.Native } {
     let r: Renderer = Renderer.new(2, 4, true, 0)
     let samples: Vec<CellSample> = blank_samples(2, 4)
     let px: Vec<u32> = pool(2, 4, 3)
@@ -282,9 +304,11 @@ test "flat mode paints one color per cell and no half blocks" {
     let text: str = std.text.from_utf8_slice(out.view_of())?
     assert !text.contains("\u{2580}")
     assert matches_screen(out.view_of(), samples, px, true, 2, 4)
+    }
 }
 
 test "stormy water is redrawn worst-first within the budget; the rest wait their turn" {
+    provide { vt.Native } {
     let rows: u64 = 2
     let cols: u64 = 10
     let r: Renderer = Renderer.new(rows, cols, false, 2)
@@ -307,6 +331,7 @@ test "stormy water is redrawn worst-first within the budget; the rest wait their
     assert r.render(samples, drifted, Map.new(), mut a) == 4
     // the four written cells are the farthest-drifted: the right-hand columns
     let replay: vt.Terminal = term(rows, cols)
+    defer vt.Terminal.close(move replay)
     replay.feed(first.view_of())
     replay.feed(a.view_of())
     let got: Vec<CellSample> = sample_frame(replay, rows, cols)
@@ -319,6 +344,7 @@ test "stormy water is redrawn worst-first within the budget; the rest wait their
         total += r.render(samples, drifted, Map.new(), mut b)
     }
     assert total == rows * cols
+    }
 }
 
 test "equal drift buckets spend the budget and cannot leave permanent stale patches" {

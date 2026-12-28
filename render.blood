@@ -32,6 +32,8 @@ pub struct Target {
     pub fg: u32,
     pub bg: u32,
     pub attrs: u16,
+    pub underline: u32 = DEFAULT_COLOR,
+    pub link: u32 = 0,
 }
 
 pub fn unknown_target() -> Target {
@@ -61,11 +63,12 @@ pub fn target_for(s: CellSample, top: u32, bot: u32, flat: bool) -> Target {
     }
     let avg: u32 = mix_rgb(top, bot, 0.5)
     if s.cp == 0 {
-        if s.bg != DEFAULT_COLOR {
+        if s.bg != DEFAULT_COLOR || (s.attrs & ATTR_UNDERLINE) != 0 || s.link != 0 {
             // an underline on a painted blank is drawn in the text color
-            let line: u16 = s.attrs & ATTR_UNDERLINE
+            let line: u16 = s.attrs & (ATTR_UNDERLINE | ATTR_UNDERLINE_STYLE)
             let ink: u32 = if line != 0 { glyph_color(s.fg) } else { 0 }
-            return Target { kind: KIND_FLAT, cp: 0x20, fg: ink, bg: mix_rgb(s.bg, avg, BG_BLEND), attrs: line }
+            let bg: u32 = if s.bg == DEFAULT_COLOR { avg } else { mix_rgb(s.bg, avg, BG_BLEND) }
+            return Target { kind: KIND_FLAT, cp: 0x20, fg: ink, bg, attrs: line, underline: s.underline, link: s.link }
         }
         if flat {
             return Target { kind: KIND_FLAT, cp: 0x20, fg: 0, bg: avg, attrs: 0 }
@@ -73,7 +76,7 @@ pub fn target_for(s: CellSample, top: u32, bot: u32, flat: bool) -> Target {
         return Target { kind: KIND_POOL, cp: HALF_BLOCK, fg: top, bg: bot, attrs: 0 }
     }
     let bg: u32 = if s.bg == DEFAULT_COLOR { scale_rgb(avg, GLYPH_SHADE) } else { mix_rgb(s.bg, avg, BG_BLEND) }
-    Target { kind: KIND_GLYPH, cp: s.cp, fg: glyph_color(s.fg), bg: bg, attrs: s.attrs }
+    Target { kind: KIND_GLYPH, cp: s.cp, fg: glyph_color(s.fg), bg: bg, attrs: s.attrs, underline: s.underline, link: s.link }
 }
 
 /// Blood keeps its original treatment byte-for-byte. Single-hue themes keep
@@ -95,7 +98,7 @@ pub fn themed_target_for(s: CellSample, top: u32, bot: u32, flat: bool, theme: T
 /// attributes, glyph color, or kind of cell), anything lower is the largest
 /// channel distance of the liquid colors, so only drift is ever ranked.
 pub fn target_error(have: Target, want: Target) -> u32 {
-    if have.kind != want.kind || have.cp != want.cp || have.attrs != want.attrs {
+    if have.kind != want.kind || have.cp != want.cp || have.attrs != want.attrs || have.underline != want.underline || have.link != want.link {
         return 255
     }
     let d: u32 = if want.kind == KIND_GLYPH {
@@ -167,6 +170,13 @@ pub struct Renderer {
     pub cur_fg: u32,
     pub cur_bg: u32,
     pub cur_attrs: u16,
+    pub cur_underline: u32 = DEFAULT_COLOR,
+    pub links: Map<u32, str> = Map.new(),
+    pub underline_styles: bool = true,
+    pub underline_colors: bool = true,
+    priv cur_link: u32 = 0,
+    pub cursor_cell: Option<u64> = .None,
+    pub finish_update: bool = true,
     pub pos_known: bool,
     pub cur_row: u64,
     pub cur_col: u64,
@@ -248,13 +258,14 @@ priv fn Renderer.move_to(mut r: Renderer, mut out: std.bytes.Bytes, row: u64, co
 
 /// Bring the terminal's pen to `(fg, bg, attrs)`, emitting only the codes that
 /// differ from the tracked state in one SGR sequence.
-priv fn Renderer.set_pen(mut r: Renderer, mut out: std.bytes.Bytes, fg: u32, bg: u32, attrs: u16) {
-    if r.sgr_known && r.cur_fg == fg && r.cur_bg == bg && r.cur_attrs == attrs {
+priv fn Renderer.set_pen(mut r: Renderer, mut out: std.bytes.Bytes, fg: u32, bg: u32, attrs: u16, underline: u32) {
+    if r.sgr_known && r.cur_fg == fg && r.cur_bg == bg && r.cur_attrs == attrs && (r.cur_underline == underline || !r.underline_colors) {
         return
     }
     let cf: u32 = r.cur_fg
     let cb: u32 = r.cur_bg
     let ca: u16 = r.cur_attrs
+    let cu: u32 = r.cur_underline
     let n: u64 = 0
     out.push_str("\x1b[")
     if !r.sgr_known || (ca & attrs) != ca {
@@ -264,6 +275,7 @@ priv fn Renderer.set_pen(mut r: Renderer, mut out: std.bytes.Bytes, fg: u32, bg:
         cf = DEFAULT_COLOR
         cb = DEFAULT_COLOR
         ca = 0
+        cu = DEFAULT_COLOR
     }
     let add: u16 = attrs & ~ca
     if (add & ATTR_BOLD) != 0 {
@@ -281,9 +293,10 @@ priv fn Renderer.set_pen(mut r: Renderer, mut out: std.bytes.Bytes, fg: u32, bg:
         out.push_byte('3')
         n += 1
     }
-    if (add & ATTR_UNDERLINE) != 0 {
+    if (attrs & ATTR_UNDERLINE) != 0 && ((ca & ATTR_UNDERLINE) == 0 || (ca & ATTR_UNDERLINE_STYLE) != (attrs & ATTR_UNDERLINE_STYLE)) {
         sgr_sep(mut out, n)
-        out.push_byte('4')
+        let style: u16 = (attrs & ATTR_UNDERLINE_STYLE) >> 8
+        if style == 0 || !r.underline_styles { out.push_byte('4') } else { out.push_str("4:${style}") }
         n += 1
     }
     if (add & ATTR_BLINK) != 0 {
@@ -321,11 +334,39 @@ priv fn Renderer.set_pen(mut r: Renderer, mut out: std.bytes.Bytes, fg: u32, bg:
         }
         n += 1
     }
+    if underline != cu && r.underline_colors {
+        sgr_sep(mut out, n)
+        if underline == DEFAULT_COLOR { out.push_str("59") } else {
+            out.push_str("58;2;")
+            push_rgb(mut out, underline)
+        }
+        n += 1
+    }
     out.push_byte('m')
     r.cur_fg = fg
     r.cur_bg = bg
     r.cur_attrs = attrs
+    r.cur_underline = underline
     r.sgr_known = true
+}
+
+/// Links are scoped to painted text, never to cursor motion or liquid-only frames.
+priv fn Renderer.set_link(mut r: Renderer, id: u32, mut out: std.bytes.Bytes) {
+    if r.cur_link == id { return }
+    if r.cur_link != 0 { out.push_str("\x1b]8;;\x1b\\") }
+    r.cur_link = 0
+    if id != 0 {
+        if r.links.get_view(id) is .Some(uri) {
+            let clean: str = ""
+            for ch in uri.chars() {
+                if ch >= 32 && !(ch >= 127 && ch <= 159) { std.text.push_char(mut clean, ch) }
+            }
+            if !clean.is_empty() {
+                out.push_str("\x1b]8;id=lolblood-${id};${clean}\x1b\\")
+                r.cur_link = id
+            }
+        }
+    }
 }
 
 /// Draw one frame: `samples` is the source screen (`rows * cols`), `pixels`
@@ -349,6 +390,18 @@ pub fn Renderer.render(mut r: Renderer, samples: [CellSample], pixels: [u32], gr
         for col in 0..cols {
             let i: u64 = row * cols + col
             let want: Target = themed_target_for(samples[i], pixels[2 * row * cols + col], pixels[(2 * row + 1) * cols + col], r.flat, r.theme)
+            // A real block cursor inverts the glyph below it. A synthetic liquid
+            // half-block would cut half of that cursor out of a logically blank
+            // shell cell, so keep that one cell a real space with the host's ink.
+            if r.cursor_cell == .Some(i) && want.kind == KIND_POOL {
+                want.kind = KIND_FLAT
+                want.cp = 0x20
+                want.fg = DEFAULT_COLOR
+                want.bg = mix_rgb(pixels[2 * row * cols + col], pixels[(2 * row + 1) * cols + col], 0.5)
+            }
+            if r.cursor_cell == .Some(i) && want.kind == KIND_FLAT && samples[i].fg == DEFAULT_COLOR && (want.attrs & ATTR_UNDERLINE) == 0 {
+                want.fg = DEFAULT_COLOR
+            }
             r.want[i] = want
             let e: u32 = if want.kind == KIND_SKIP { 0 } else { target_error(r.prev[i], want) }
             if want.kind == KIND_SKIP {
@@ -404,12 +457,14 @@ pub fn Renderer.render(mut r: Renderer, samples: [CellSample], pixels: [u32], gr
                 if wrote == 0 {
                     out.push_str("\x1b[?2026h")
                 }
+                r.set_link(0, mut out)
                 r.move_to(mut out, row, col)
+                r.set_link(want.link, mut out)
                 // a blank cell's foreground is invisible (unless it carries
                 // an underline): keep the pen's
-                let plain_blank: bool = want.cp == 0x20 && (want.attrs & ATTR_UNDERLINE) == 0
+                let plain_blank: bool = want.cp == 0x20 && (want.attrs & ATTR_UNDERLINE) == 0 && r.cursor_cell != .Some(i)
                 let fg: u32 = if plain_blank && r.sgr_known { r.cur_fg } else { want.fg }
-                r.set_pen(mut out, fg, want.bg, want.attrs)
+                r.set_pen(mut out, fg, want.bg, want.attrs, want.underline)
                 if want.cp >= GRAPHEME_BASE {
                     if graphemes.get_view(want.cp) is .Some(text) {
                         out.push_str(text)
@@ -433,7 +488,8 @@ pub fn Renderer.render(mut r: Renderer, samples: [CellSample], pixels: [u32], gr
         }
     }
     if wrote > 0 {
-        out.push_str("\x1b[?2026l")
+        r.set_link(0, mut out)
+        if r.finish_update { out.push_str("\x1b[?2026l") }
         r.frames += 1
     }
     wrote

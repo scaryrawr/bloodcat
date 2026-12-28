@@ -8,3 +8,5 @@
 *.obj
 /lolblood
 __pycache__/
+/.cache/
+/vendor/ghostty/

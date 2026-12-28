@@ -1,11 +1,13 @@
 namespace lolblood
 
-priv fn feed(mut t: vt.Terminal, s: str) {
+priv fn feed(mut t: vt.Terminal, s: str) needs { vt.Native } {
     t.feed(std.bytes.of_str(s))
 }
 
 test "sampling reads glyphs, colors, attributes and blanks" {
+    provide { vt.Native } {
     let t: vt.Terminal = vt.Terminal.new(2, 8)
+    defer vt.Terminal.close(move t)
     feed(mut t, "\x1b[1;38;2;10;20;30mA\x1b[0m B\x1b[48;5;196m \x1b[0m")
     let s: Vec<CellSample> = sample_frame(t, 2, 8)
     assert s.len() == 16
@@ -24,10 +26,13 @@ test "sampling reads glyphs, colors, attributes and blanks" {
     assert s[4].bg == DEFAULT_COLOR
     // untouched second row
     assert s[8].cp == 0
+    }
 }
 
 test "wide glyphs sample as a head of width two and a width-zero tail" {
+    provide { vt.Native } {
     let t: vt.Terminal = vt.Terminal.new(1, 6)
+    defer vt.Terminal.close(move t)
     feed(mut t, "a\u{30A2}b")
     let s: Vec<CellSample> = sample_frame(t, 1, 6)
     assert s[0].cp == 0x61
@@ -36,10 +41,13 @@ test "wide glyphs sample as a head of width two and a width-zero tail" {
     assert s[1].width == 2
     assert s[2].width == 0
     assert s[3].cp == 0x62
+    }
 }
 
 test "a grapheme cluster samples as one glyph whose text can be recovered" {
+    provide { vt.Native } {
     let t: vt.Terminal = vt.Terminal.new(1, 8)
+    defer vt.Terminal.close(move t)
     // a wide emoji with VS16, then e with a combining acute
     feed(mut t, "\u{2764}\u{FE0F}e\u{301}z")
     let s: Vec<CellSample> = sample_frame(t, 1, 8)
@@ -57,10 +65,13 @@ test "a grapheme cluster samples as one glyph whose text can be recovered" {
     assert grapheme_id("e\u{301}") == s[2].cp
     // different clusters on the same base letter stay apart
     assert grapheme_id("e\u{301}") != grapheme_id("e\u{300}")
+    }
 }
 
 test "reverse video becomes a bone block with dark text" {
+    provide { vt.Native } {
     let t: vt.Terminal = vt.Terminal.new(1, 6)
+    defer vt.Terminal.close(move t)
     feed(mut t, "\x1b[7mX\x1b[0m\x1b[7;38;2;1;2;3m \x1b[0m\x1b[31;7mY")
     let s: Vec<CellSample> = sample_frame(t, 1, 6)
     assert s[0].cp == 0x58
@@ -74,6 +85,7 @@ test "reverse video becomes a bone block with dark text" {
     assert s[2].cp == 0x59
     assert s[2].bg == 0xCD0000
     assert s[2].fg == INK_ON_BONE
+    }
 }
 
 test "a moving glyph arrives at its bow and leaves from its stern" {
