@@ -312,7 +312,7 @@ priv fn run(opts: Options) -> u8 needs { vt.Native, std.sys.Stdio, std.sys.Env, 
                 // the size first, so a frame is never drawn for the old one
                 let now_size: Size = detect_size()
                 eng.resize(now_size.rows, now_size.cols)
-                eng.tick()
+                eng.tick_at(t)
                 keyboard.sync(!eng.eof && eng.term.is_alt_screen())
                 next += frame_ns
                 if next < t {

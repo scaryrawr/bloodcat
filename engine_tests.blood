@@ -1,5 +1,10 @@
 namespace lolblood
 
+/// Fixed clock steps keep simulation tests independent of machine speed.
+pub fn Engine.tick(mut e: Engine) needs { vt.Native } {
+    e.tick_at(e.animation_time + 1000000000 / e.opts.fps)
+}
+
 priv fn bytes_of(s: str) -> Vec<u8> {
     std.bytes.of_str(s)
 }
@@ -26,6 +31,51 @@ priv fn run_out(mut e: Engine) -> u64 needs { vt.Native } {
 
 priv fn out_text(e: Engine) -> str {
     std.text.from_utf8_slice(e.out.view_of()) catch { std.Malformed { .. } => "<malformed utf-8>" }
+}
+
+test "shutdown fade follows elapsed time even when animation frames are dropped" {
+    provide { vt.Native } {
+    for fps in [1u64, 30u64, 120u64] {
+        let opts: Options = Options.default()
+        opts.fps = fps
+        let e: Engine = Engine.for_command(4, 12, opts)
+        defer Engine.dispose(move e)
+        e.push(bytes_of("done"))
+        e.tick_at(10000000000)
+        e.end_input()
+        e.tick_at(11000000000)
+        e.tick_at(12500000000)
+        assert e.alpha == 1.0
+        assert !e.finished()
+        e.tick_at(12875000000)
+        assert e.alpha == 0.5
+        assert !e.finished()
+        e.tick_at(13250000000)
+        assert e.finished()
+        assert out_text(e).ends_with("\x1b[?1049l")
+    }
+    }
+}
+
+test "shutdown timing starts after pending input and tolerates repeated timestamps" {
+    provide { vt.Native } {
+    let e: Engine = Engine.new(4, 12, Options.default())
+    defer Engine.dispose(move e)
+    e.push(bytes_of("first\nsecond\nthird\nfourth\nfifth\nlast"))
+    e.end_input()
+    e.tick_at(10000000000)
+    assert !e.pending.is_empty()
+    e.tick_at(20000000000)
+    assert !e.finished()
+    while !e.pending.is_empty() { e.tick_at(20000000000) }
+    e.tick_at(20000000000)
+    e.tick_at(19000000000)
+    assert e.alpha == 1.0
+    assert !e.finished()
+    e.tick_at(23000000000)
+    assert e.finished()
+    assert out_text(e).ends_with("first\nsecond\nthird\nfourth\nfifth\nlast")
+    }
 }
 
 test "a full-screen program is shown on the alternate screen and the terminal is handed back" {

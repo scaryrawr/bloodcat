@@ -118,6 +118,10 @@ Neovim's SIGTSTP. The supervisor reaps the command, preserves its exit-code/sign
 convention, and relays stop notifications to the wrapper. Executable validation
 happens before any terminal takeover; argument bytes are not interpreted by a shell.
 
+After the final pending output is processed, shutdown allows 1.5 seconds of
+settling and a 0.75-second fade, measured with the monotonic clock. Dropped frames
+or a rendering pause do not turn those durations into a long frame-counted wait.
+
 ## Remaining limitations
 
 The renderer still requires a truecolor host. A host may ignore visual extensions
@@ -140,7 +144,7 @@ to lolblood's review view. Selection-copy payloads are capped at 1 MiB.
   the outer tmux's rendered pane as well as application-side files; they do not
   expect lolblood's synchronized-update markers to survive tmux's renderer.
 - Terminal identity, clipboard round trips, mode restoration, child exit/signals,
-  and large-paste/backpressure handling.
+  large-paste/backpressure handling, and bounded shutdown after a rendering pause.
 - Legacy hosts that cannot supply advanced keyboard/mouse encodings, cursor and
   hyperlink/underline fidelity, local review/selection/copy, wrapper SIGTSTP and
   direct Neovim suspension followed by foreground resume.

@@ -84,7 +84,8 @@ pub linear struct Engine {
     pub peak: u64,
     pub opened: bool,
     pub eof: bool,
-    pub ending: u64,
+    priv ending_since: Option<u64> = .None,
+    priv animation_time: u64 = 0,
     pub done: bool,
     pub alpha: f64,
     pub frames: u64,
@@ -136,7 +137,6 @@ pub fn Engine.new(rows: u64, cols: u64, opts: Options) -> Engine needs { vt.Nati
         peak: 0,
         opened: false,
         eof: false,
-        ending: 0,
         done: false,
         alpha: 1.0,
         frames: 0,
@@ -372,7 +372,7 @@ priv fn Engine.deliver_raw(mut e: Engine) {
 
 /// End of stream: let the surface settle, drain the blood, then restore the
 /// terminal and deliver the stream.
-priv fn Engine.wind_down(mut e: Engine) needs { vt.Native } {
+priv fn Engine.wind_down(mut e: Engine, now: u64) needs { vt.Native } {
     if !e.eof || e.pending.len() > 0 {
         return
     }
@@ -387,12 +387,15 @@ priv fn Engine.wind_down(mut e: Engine) needs { vt.Native } {
         e.done = true
         return
     }
-    let settle: u64 = e.opts.fps * 3 / 2
-    let fade: u64 = std.num.max(e.opts.fps * 3 / 4, 1)
-    e.ending += 1
-    if e.ending > settle {
-        let k: u64 = e.ending - settle
-        e.alpha = 1.0 - k.to_f64() / fade.to_f64()
+    // Dropped frames must not stretch shutdown on a slow or suspended host.
+    // Start only once the final input has actually reached the emulator.
+    let since: u64 = e.ending_since ?? now
+    e.ending_since = .Some(since)
+    let elapsed: u64 = now - since
+    let settle: u64 = 1500000000
+    let fade: u64 = 750000000
+    if elapsed > settle {
+        e.alpha = 1.0 - (elapsed - settle).to_f64() / fade.to_f64()
         if e.alpha <= 0.0 {
             e.alpha = 0.0
             e.close()
@@ -521,11 +524,13 @@ pub fn Engine.foreground(mut e: Engine) needs { vt.Native } {
     e.paint(false)
 }
 
-pub fn Engine.tick(mut e: Engine) needs { vt.Native } {
+/// A real animation frame, timestamped by the caller's monotonic clock.
+pub fn Engine.tick_at(mut e: Engine, now: u64) needs { vt.Native } {
     if e.done { return }
+    e.animation_time = std.num.max(now, e.animation_time)
     e.ingest()
     e.paint(true)
-    e.wind_down()
+    e.wind_down(e.animation_time)
 }
 
 /// A new terminal size: the emulator reflows, the pool sloshes into its new

@@ -519,7 +519,31 @@ os.write(1, b'Q')
         pipe = self.python(source)
         pipe.finish()
         self.assertEqual((self.cwd / "backend").read_bytes(),
-                         b"\x1bP>|lolblood(libghostty-vt 1.1.0)\x1b\\")
+                          b"\x1bP>|lolblood(libghostty-vt 1.1.0)\x1b\\")
+
+    def test_shutdown_fade_does_not_restart_after_a_rendering_pause(self):
+        source = r"""
+import os, tty
+tty.setraw(0)
+os.write(1, b'\x1b[>1uREADY')
+os.read(0, 1)
+os.write(1, b'done')
+"""
+        pipe = self.python(source, size=(8, 32))
+        pipe.until(lambda: bool(pipe.kitty_stack), "child keyboard mode was not relayed")
+        pipe.type(b"x")
+        # EOF disables the child's keyboard mode before the final fade.
+        pipe.until(lambda: not pipe.kitty_stack, "child did not reach EOF")
+        os.kill(pipe.pid, signal.SIGSTOP)
+        try:
+            stopped_pid, status = os.waitpid(pipe.pid, os.WUNTRACED)
+            self.assertEqual(stopped_pid, pipe.pid)
+            self.assertTrue(os.WIFSTOPPED(status))
+            time.sleep(3)
+        finally:
+            os.kill(pipe.pid, signal.SIGCONT)
+        pipe.until(lambda: pipe.status is not None, "elapsed fade did not finish on resume", timeout=2)
+        pipe.finish()
 
     def test_fish_interactive_pipeline_and_resize(self):
         self.fish_shell()

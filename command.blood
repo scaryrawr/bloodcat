@@ -273,7 +273,7 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine, host: HostProbe) -> Op
                 review.resized(size.rows, size.cols)
                 wake.reset_drag()
             }
-            eng.tick()
+            eng.tick_at(t)
             next = t + frame_ns
         } else if !eng.eof && eng.dirty && t >= repaint && !eng.term.modes().sync_output {
             // Coalesce sustained PTY output without delaying the first echo.
