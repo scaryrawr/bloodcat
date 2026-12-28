@@ -41,8 +41,33 @@ priv fn hex_channel(text: str) -> Option<u32> {
     .Some(value * 255 / max)
 }
 
+priv fn cap_name(hex: str) -> str {
+    if hex.len() % 2 != 0 || hex.len() > 128 { return "" }
+    let bytes: Vec<u8> = []
+    for i in 0..hex.len() / 2 {
+        let pair: view str = hex[i * 2..i * 2 + 2]
+        let .Some(value) = hex_channel(pair) else { return "" }
+        bytes.push(value.to_u8())
+    }
+    std.text.from_utf8_slice(bytes) ?? ""
+}
+
 priv fn HostProbe.unknown(mut p: HostProbe, raw: [u8]) -> bool {
     let text: str = std.text.from_utf8_slice(raw) ?? ""
+    if (text.starts_with("\x1bP1+r") || text.starts_with("\x1bP0+r")) && text.ends_with("\x1b\\") {
+        if text.starts_with("\x1bP1+r") {
+            let end: u64 = text.find("=") ?? (text.len() - 2)
+            let name: str = cap_name(text[5..end])
+            match name {
+                "Smulx" | "Su" => p.mask |= 1 << 40,
+                "Setulc" => p.mask |= 1 << 41,
+                "Ss" => p.mask |= 1 << 42,
+                "Ms" => p.mask |= 1 << 44,
+                _ => {},
+            }
+        }
+        return true
+    }
     if text.starts_with("\x1bP0$$r") && text.ends_with("\x1b\\") { return true }
     if text.starts_with("\x1b[>4;") && text.ends_with("m") {
         let level: u64 = std.num.parse_u64(text[5..text.len() - 1]) ?? 99
@@ -52,7 +77,7 @@ priv fn HostProbe.unknown(mut p: HostProbe, raw: [u8]) -> bool {
     if text.starts_with("\x1bP1$$r") && text.ends_with("\x1b\\") {
         if text.ends_with(" q\x1b\\") {
             let shape: u64 = std.num.parse_u64(text[5..text.len() - 4]) ?? 99
-            if shape <= 6 { p.shape = shape.to_u8() }
+            if shape <= 6 { p.shape = shape.to_u8(); p.mask |= 1 << 42 }
         }
         // A malformed/unsupported status report is still a reply, not keys.
         return true
@@ -66,6 +91,7 @@ priv fn HostProbe.unknown(mut p: HostProbe, raw: [u8]) -> bool {
         let .Some(g) = hex_channel(parts[1]) else { return true }
         let .Some(b) = hex_channel(parts[2]) else { return true }
         p.color = pack_rgb(r, g, b)
+        p.mask |= 1 << 43
         return true
     }
     false
@@ -138,6 +164,7 @@ pub fn probe_host() -> HostProbe needs { std.sys.Stdio, std.os.Libc, std.sys.Pol
     let p: HostProbe = HostProbe {}
     let query: std.bytes.Bytes = std.bytes.Bytes.new()
     query.push_str("\x1b[?u\x1b[?4m\x1bP$$q q\x1b\\\x1b]12;?\x1b\\")
+    query.push_str("\x1bP+q536d756c78;536574756c63;5373;4d73\x1b\\")
     for mode in HOST_MODES { query.push_str("\x1b[?${mode}$$p") }
     query.push_str("\x1b[c")
     std.sys.Stdio.write_out(query.view_of())?

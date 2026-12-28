@@ -8,6 +8,8 @@ pub struct OscRelay {
     priv progress_changed: bool = false,
     priv title: Option<str> = .None,
     priv icon: Option<str> = .None,
+    priv pointer: Option<str> = .None,
+    priv progress: Option<(vt.ProgressState, Option<u64>)> = .None,
 }
 
 pub fn OscRelay.new() -> OscRelay { OscRelay {} }
@@ -61,6 +63,12 @@ pub fn OscRelay.resume(mut r: OscRelay, mut out: std.bytes.Bytes) {
         r.save_title(mut out)
         osc_string("1", icon, mut out)
     }
+    if r.pointer is .Some(pointer) {
+        r.extension(.PointerShape(.Some(pointer.clone())), mut out)
+    }
+    if r.progress is .Some((state, percent)) {
+        if !(state is .Hidden) { r.extension(.Progress { state, progress: percent }, mut out) }
+    }
 }
 
 priv fn OscRelay.save_title(mut r: OscRelay, mut out: std.bytes.Bytes) {
@@ -91,6 +99,7 @@ priv fn OscRelay.extension(mut r: OscRelay, event: vt.OscExtEvent, mut out: std.
             out.push_str("\x1b\\")
         },
         .Progress { state, progress } => {
+            r.progress = .Some((state, progress))
             let code: u64 = match state {
                 .Hidden => 0,
                 .Normal => 1,
@@ -104,6 +113,7 @@ priv fn OscRelay.extension(mut r: OscRelay, event: vt.OscExtEvent, mut out: std.
             r.progress_changed = code != 0
         },
         .PointerShape(shape) => {
+            r.pointer = shape.clone()
             let name: str = shape ?? ""
             osc_string("22", name, mut out)
             r.pointer_changed = !name.is_empty()

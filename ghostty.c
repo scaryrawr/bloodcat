@@ -78,7 +78,7 @@ static uint64_t mode_mask(unsigned number) {
     return 0;
 }
 
-static bool supported_cap(const uint8_t *hex, size_t n) {
+static bool supported_cap(const LbTerminal *t, const uint8_t *hex, size_t n) {
     char name[64];
     if (n % 2 || n / 2 >= sizeof(name)) return false;
     for (size_t i = 0; i < n; i += 2) {
@@ -92,6 +92,10 @@ static bool supported_cap(const uint8_t *hex, size_t n) {
         name[i / 2] = value;
     }
     name[n / 2] = 0;
+    if ((!strcmp(name, "Smulx") || !strcmp(name, "Su")) && !(t->profile & (UINT64_C(1) << 40))) return false;
+    if (!strcmp(name, "Setulc") && !(t->profile & (UINT64_C(1) << 41))) return false;
+    if ((!strcmp(name, "Ss") || !strcmp(name, "Se")) && !(t->profile & (UINT64_C(1) << 42))) return false;
+    if (!strcmp(name, "Ms") && !(t->profile & (UINT64_C(1) << 44))) return false;
     const char *allowed[] = {"TN", "Co", "RGB", "Tc", "Ms", "Ss", "Se", "Su", "Smulx", "Setulc", "Sync", "AX", "am", "bce", "colors", "setaf", "setab", "setrgbf", "setrgbb"};
     for (size_t i = 0; i < sizeof(allowed) / sizeof(*allowed); i++) if (!strcmp(name, allowed[i])) return true;
     return false;
@@ -102,6 +106,16 @@ static void write_pty(GhosttyTerminal terminal, void *userdata,
     (void)terminal;
     LbTerminal *t = userdata;
     if (t->profile != UINT64_MAX) {
+        if (!(t->profile & (UINT64_C(1) << 17)) && n >= 6 && !memcmp(data, "\x1b[>4;", 5) && data[n - 1] == 'm') {
+            static const char legacy[] = "\x1b[>4;0m";
+            event(t, 1, legacy, sizeof(legacy) - 1);
+            return;
+        }
+        if (!(t->profile & (UINT64_C(1) << 42)) && n >= 9 && !memcmp(data, "\x1bP1$r", 5) && !memcmp(data + n - 4, " q\x1b\\", 4)) {
+            static const char unsupported[] = "\x1bP0$r\x1b\\";
+            event(t, 1, unsupported, sizeof(unsupported) - 1);
+            return;
+        }
         if (n >= 5 && !memcmp(data, "\x1b[?", 3) && data[n - 1] == 'u' && !(t->profile & (UINT64_C(1) << 24))) return;
         if (n < 64 && n >= 9 && !memcmp(data, "\x1b[?", 3) && data[n - 1] == 'y') {
             char query[64];
@@ -126,7 +140,7 @@ static void write_pty(GhosttyTerminal terminal, void *userdata,
                 if (end + 1 >= n) break;
                 size_t name_end = at + 5;
                 while (name_end < end && data[name_end] != '=') name_end++;
-                if (supported_cap(data + at + 5, name_end - at - 5)) event(t, 1, data + at, end + 2 - at);
+                if (supported_cap(t, data + at + 5, name_end - at - 5)) event(t, 1, data + at, end + 2 - at);
                 else {
                     uint8_t reply[144];
                     size_t name_len = name_end - at - 5;

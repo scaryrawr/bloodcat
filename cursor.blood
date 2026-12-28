@@ -4,6 +4,8 @@ namespace lolblood
 pub struct CursorRelay {
     pub original_shape: u8 = 0,
     pub original_color: u32 = DEFAULT_COLOR,
+    pub allow_shape: bool = true,
+    pub allow_color: bool = true,
     priv shape: Option<u8> = .None,
     priv color: Option<u32> = .None,
 }
@@ -24,13 +26,14 @@ priv fn cursor_color(color: u32, mut out: std.bytes.Bytes) {
 }
 
 pub fn CursorRelay.sync(mut r: CursorRelay, cursor: vt.Cursor, mut out: std.bytes.Bytes) {
-    if r.shape != .Some(cursor.shape) {
+    if r.allow_shape && r.shape != .Some(cursor.shape) {
         out.push_str("\x1b[${cursor.shape} q")
         r.shape = .Some(cursor.shape)
     }
-    if r.color != .Some(cursor.color) {
-        cursor_color(cursor.color, mut out)
-        r.color = .Some(cursor.color)
+    let color: u32 = if cursor.color == DEFAULT_COLOR { r.original_color } else { cursor.color }
+    if r.allow_color && r.color != .Some(color) {
+        if color != r.original_color || r.color.is_some() { cursor_color(color, mut out) }
+        r.color = .Some(color)
     }
 }
 

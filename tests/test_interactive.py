@@ -30,7 +30,7 @@ FRAME_END = b"\x1b[?2026l"
 RESIZE_CONTROL = re.compile(rb"\x1b\[\?2048(?:\$p|h|l)")
 MOUSE_CONTROL = re.compile(rb"\x1b\[\?(9|1000|1002|1003|1005|1006|1015|1016)(h|l)")
 KITTY_CONTROL = re.compile(rb"\x1b\[([><=])([0-9;]*)u")
-HOST_PROBE = re.compile(rb"\x1b\[\?u|\x1b\[\?4m|\x1b\[\?(9|1000|1002|1003|1004|1005|1006|1015|1016|2004)\$p|\x1bP\$q q\x1b\\|\x1b\]12;\?\x1b\\|\x1b\[c")
+HOST_PROBE = re.compile(rb"\x1b\[\?u|\x1b\[\?4m|\x1b\[\?(9|1000|1002|1003|1004|1005|1006|1015|1016|2004)\$p|\x1bP\$q q\x1b\\|\x1b\]12;\?\x1b\\|\x1bP\+q([0-9a-fA-F;]+)\x1b\\|\x1b\[c")
 
 
 class Pipeline:
@@ -137,6 +137,10 @@ class Pipeline:
             elif match[1] is not None:
                 state = 2 if self.host_protocols else 0
                 reply = b"\x1b[?" + match[1] + f";{state}$y".encode()
+            elif match[2] is not None:
+                reply = b''.join(b'\x1bP' + (b'1+r' if self.host_protocols else b'0+r')
+                                 + name.upper() + (b'=01' if self.host_protocols else b'')
+                                 + b'\x1b\\' for name in match[2].split(b';'))
             elif self.host_protocols:
                 reply = {
                     b"\x1b[?u": b"\x1b[?0u",
@@ -147,7 +151,7 @@ class Pipeline:
             if reply is not None:
                 self.type(reply)
             self.host_probe_at = match.end()
-        self.host_probe_at = max(self.host_probe_at, len(self.output) - 32)
+        self.host_probe_at = max(self.host_probe_at, len(self.output) - 256)
 
     def report_size(self):
         rows, cols = self.size
@@ -496,7 +500,7 @@ os.write(1, b'Q')
 import os, tty
 from pathlib import Path
 tty.setraw(0)
-os.write(1, b'\x1b[>31u\x1b[>4;2m\x1b[?1002;1006h\x1b[?u\x1b[?1006$p\x1b[c')
+os.write(1, b'\x1b[>31u\x1b[>4;2m\x1b[?1002;1006h\x1b[?u\x1b[?4m\x1b[?1006$p\x1b[c')
 reply = b''
 while not reply.endswith(b'c'):
     reply += os.read(0, 4096)
@@ -509,6 +513,7 @@ assert os.read(0, 1) == b'q'
         pipe.until(replies.exists, "legacy-host capability query stalled")
         self.assertNotRegex(replies.read_bytes(), rb"\x1b\[\?[0-9]+u")
         self.assertIn(b"\x1b[?1006;0$y", replies.read_bytes())
+        self.assertIn(b"\x1b[>4;0m", replies.read_bytes())
         self.assertEqual(pipe.kitty_stack, [])
         self.assertFalse(pipe.mouse_modes)
         pipe.type(b'q')

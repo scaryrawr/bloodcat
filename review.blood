@@ -8,12 +8,19 @@ pub struct ReviewInput {
     priv sent: u64 = 0,
     priv prefix: bool = false,
     priv prefix_key_down: bool = false,
+    priv prefix_wire: std.bytes.Bytes = std.bytes.Bytes.new(),
     priv selecting: bool = false,
     priv anchor_row: u32 = 0,
     priv anchor_col: u32 = 0,
     priv row: u32 = 0,
     priv col: u32 = 0,
     pub deadline: u64 = 0,
+}
+
+priv fn ReviewInput.forward_prefix(mut r: ReviewInput, mut child: std.bytes.Bytes) {
+    child.push_bytes(r.prefix_wire.view_of())
+    r.prefix_wire.clear()
+    r.prefix = false
 }
 
 pub fn ReviewInput.resized(mut r: ReviewInput, rows: u64, cols: u64) {
@@ -97,20 +104,26 @@ pub fn ReviewInput.route(mut r: ReviewInput, data: [u8], now: u64, mut e: Engine
             // Delayed startup replies are never keystrokes for the hosted app.
         } else if event is .Key { code, mods, kind, .. } {
             if kind == terminal.KEY_RELEASE && code == 32 && mods == terminal.MOD_CTRL && r.prefix_key_down {
+                if r.prefix { r.prefix_wire.push_bytes(raw) }
                 r.prefix_key_down = false
             } else if e.reviewing {
                 if kind != terminal.KEY_RELEASE { r.key(code, mut e) }
             } else if kind != terminal.KEY_RELEASE && code == 32 && mods == terminal.MOD_CTRL {
                 r.prefix_key_down = true
-                if r.prefix { child.push_byte(0); r.prefix = false } else { r.prefix = true }
+                if r.prefix { r.forward_prefix(mut child) } else {
+                    r.prefix = true
+                    r.prefix_wire.clear()
+                    r.prefix_wire.push_bytes(raw)
+                }
             } else if r.prefix && code == '[' && mods == 0 {
                 r.prefix = false
+                r.prefix_wire.clear()
                 r.row = 0
                 r.col = 0
                 r.selecting = false
                 e.review(true)
             } else {
-                if r.prefix { child.push_byte(0); r.prefix = false }
+                if r.prefix { r.forward_prefix(mut child) }
                 child.push_bytes(raw)
             }
         } else if e.reviewing {
@@ -129,14 +142,14 @@ pub fn ReviewInput.route(mut r: ReviewInput, data: [u8], now: u64, mut e: Engine
                 }
             }
         } else {
-            if r.prefix { child.push_byte(0); r.prefix = false }
+            if r.prefix { r.forward_prefix(mut child) }
             child.push_bytes(raw)
         }
         r.sent = end
     }
     let end: u64 = if e.reviewing || r.decoder.mode is .Paste { r.bytes.len() } else { r.decoder.at }
     if !e.reviewing && end > r.sent {
-        if r.prefix { child.push_byte(0); r.prefix = false }
+        if r.prefix { r.forward_prefix(mut child) }
         child.push_bytes(r.bytes.view_range(r.sent, end))
     }
     r.sent = std.num.max(r.sent, end)

@@ -6,6 +6,8 @@
 _Static_assert(sizeof(LbCell) == 24, "Blood cell ABI size");
 _Static_assert(offsetof(LbCell, attrs) == 12, "Blood cell ABI attributes");
 _Static_assert(offsetof(LbCell, width) == 14, "Blood cell ABI width");
+_Static_assert(offsetof(LbCell, underline) == 16, "Blood cell ABI underline color");
+_Static_assert(offsetof(LbCell, link) == 20, "Blood cell ABI hyperlink");
 
 static void feed(uint64_t t, const char *text) {
     lolblood_vt_write(t, (const uint8_t *)text, strlen(text));
@@ -45,6 +47,35 @@ int main(void) {
         lolblood_vt_resize(t, 3, 19);
         LbCell resized[57];
         lolblood_vt_cells(t, resized, 57);
+        assert(!lolblood_vt_failed(t));
+        /* Retained history, viewport refs, tracked selection and formatter ownership. */
+        lolblood_vt_history(t, 1024 * 1024, 1000);
+        feed(t, "\x1b[2J\x1b[H");
+        for (unsigned line = 0; line < 50; line++) feed(t, "history\r\n");
+        lolblood_vt_scroll(t, 1, 0);
+        assert(lolblood_vt_scroll_offset(t) > 0);
+        lolblood_vt_select(t, 0, 0, 0, 6);
+        assert(lolblood_vt_copy(t, NULL, 0) == 7);
+        uint8_t selected[8] = {0};
+        assert(lolblood_vt_copy(t, selected, sizeof(selected)) == 7);
+        assert(!memcmp(selected, "history", 7));
+        lolblood_vt_cells(t, resized, 57);
+        assert(resized[0].attrs & 32);
+        lolblood_vt_clear_selection(t);
+        lolblood_vt_scroll(t, 2, 0);
+        feed(t, "\x1b[H\x1b]8;;https://example.com/\x1b\\URL\x1b]8;;\x1b\\");
+        lolblood_vt_cells(t, resized, 57);
+        assert(resized[0].link);
+        uint8_t uri[64] = {0};
+        size_t uri_len = lolblood_vt_link(t, resized[0].link, uri, sizeof(uri));
+        assert(uri_len == strlen("https://example.com/"));
+        assert(!memcmp(uri, "https://example.com/", uri_len));
+        /* Unsupported keyboard encodings cannot leak through the projection. */
+        lolblood_vt_profile(t, UINT64_MAX & ~(UINT64_C(31) << 24) & ~(UINT64_C(1) << 17));
+        assert((lolblood_vt_modes(t) >> 24 & 31) == 0);
+        size_t before_query = lolblood_vt_events_len(t);
+        feed(t, "\x1b[?u");
+        assert(lolblood_vt_events_len(t) == before_query);
         assert(!lolblood_vt_failed(t));
         lolblood_vt_free(t);
     }

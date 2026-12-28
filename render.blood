@@ -172,6 +172,8 @@ pub struct Renderer {
     pub cur_attrs: u16,
     pub cur_underline: u32 = DEFAULT_COLOR,
     pub links: Map<u32, str> = Map.new(),
+    pub underline_styles: bool = true,
+    pub underline_colors: bool = true,
     priv cur_link: u32 = 0,
     pub pos_known: bool,
     pub cur_row: u64,
@@ -255,7 +257,7 @@ priv fn Renderer.move_to(mut r: Renderer, mut out: std.bytes.Bytes, row: u64, co
 /// Bring the terminal's pen to `(fg, bg, attrs)`, emitting only the codes that
 /// differ from the tracked state in one SGR sequence.
 priv fn Renderer.set_pen(mut r: Renderer, mut out: std.bytes.Bytes, fg: u32, bg: u32, attrs: u16, underline: u32) {
-    if r.sgr_known && r.cur_fg == fg && r.cur_bg == bg && r.cur_attrs == attrs && r.cur_underline == underline {
+    if r.sgr_known && r.cur_fg == fg && r.cur_bg == bg && r.cur_attrs == attrs && (r.cur_underline == underline || !r.underline_colors) {
         return
     }
     let cf: u32 = r.cur_fg
@@ -292,7 +294,7 @@ priv fn Renderer.set_pen(mut r: Renderer, mut out: std.bytes.Bytes, fg: u32, bg:
     if (attrs & ATTR_UNDERLINE) != 0 && ((ca & ATTR_UNDERLINE) == 0 || (ca & ATTR_UNDERLINE_STYLE) != (attrs & ATTR_UNDERLINE_STYLE)) {
         sgr_sep(mut out, n)
         let style: u16 = (attrs & ATTR_UNDERLINE_STYLE) >> 8
-        if style == 0 { out.push_byte('4') } else { out.push_str("4:${style}") }
+        if style == 0 || !r.underline_styles { out.push_byte('4') } else { out.push_str("4:${style}") }
         n += 1
     }
     if (add & ATTR_BLINK) != 0 {
@@ -330,7 +332,7 @@ priv fn Renderer.set_pen(mut r: Renderer, mut out: std.bytes.Bytes, fg: u32, bg:
         }
         n += 1
     }
-    if underline != cu {
+    if underline != cu && r.underline_colors {
         sgr_sep(mut out, n)
         if underline == DEFAULT_COLOR { out.push_str("59") } else {
             out.push_str("58;2;")

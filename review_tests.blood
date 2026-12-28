@@ -56,3 +56,16 @@ test "prompt marks navigate virtual history instead of marking the host cursor" 
         assert e.term.scroll_offset() > 0
     }
 }
+
+test "unmatched review prefix preserves Kitty press and release encoding" {
+    provide { vt.Native } {
+        let e: Engine = Engine.for_command(4, 20, Options.default())
+        defer Engine.dispose(move e)
+        let r: ReviewInput = ReviewInput {}
+        let child: std.bytes.Bytes = std.bytes.Bytes.new()
+        let keys: str = "\x1b[32;5u\x1b[32;5:3ux"
+        for byte in std.bytes.of_str(keys) { r.route([byte], 1, mut e, mut child) }
+        assert child.to_str()? == keys
+        assert !e.reviewing
+    }
+}

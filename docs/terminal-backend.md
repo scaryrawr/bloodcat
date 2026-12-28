@@ -61,7 +61,10 @@ application <-> PTY <-> libghostty-vt
 ## Capability contract
 
 Command startup collects Kitty keyboard, modifyOtherKeys, and DECRQM mouse/focus/
-paste replies in a bounded 150 ms window. Unsupported or unanswered input features
+paste replies in a bounded 150 ms window, plus cursor and XTGETTCAP visual-feature
+queries. Curly/extended underlines and underline colors require positive host
+capability replies; otherwise underlines fall back to single, uncolored lines.
+Unsupported or unanswered input features
 are neither relayed nor advertised. Device/cursor position and size replies still
 describe the virtual terminal, not the outer renderer's cursor. XTGETTCAP exposes
 an explicit frontend allowlist rather than Ghostty's whole terminfo table. Win32

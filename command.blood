@@ -86,6 +86,10 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { vt.Native, Input
         eng.local_mouse_allowed = (host.mask & ((1 << 2) | (1 << 5))) == ((1 << 2) | (1 << 5))
         eng.cursor_relay.original_shape = host.shape
         eng.cursor_relay.original_color = host.color
+        eng.cursor_relay.allow_shape = (host.mask & (1 << 42)) != 0
+        eng.cursor_relay.allow_color = (host.mask & (1 << 43)) != 0
+        eng.underline_styles = (host.mask & (1 << 40)) != 0
+        eng.underline_colors = (host.mask & (1 << 41)) != 0
         eng.prepare_host()
         command_loop(mut child, mut eng, host)?
     }
@@ -148,8 +152,9 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine, host: HostProbe) -> Op
             if raw != 0 { fail std.sys.io_of(raw, "resume terminal input") }
             host.reset_input()?
             let size: Size = detect_size()
-            child.resize(command_size(size))?
+            if !eng.eof { child.resize(command_size(size))? }
             eng.resize(size.rows, size.cols)
+            review.resized(size.rows, size.cols)
             eng.resume()
             wake.reset_drag()
             if !flush(mut eng) { return .Some(1) }
@@ -175,8 +180,11 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine, host: HostProbe) -> Op
                 command_interest(mut poller, 0, 2, keys, mut input_registered)?
             }
             std.sys.Poll.wait(mut poller, mut events, .Some(wait))?
+            // Answer already-readable child queries before accepting the next
+            // human keystroke. Some editors fence startup on those responses.
+            for pass in 0..2 {
             for event in events {
-                if event.token.raw == 1 {
+                if pass == 0 && event.token.raw == 1 {
                     if event.readable && eng.wants_input() && eng.replies.len() < PENDING_CAP {
                         output.clear()
                         let n: u64 = child.read_some(mut output) catch {
@@ -187,6 +195,10 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine, host: HostProbe) -> Op
                             let local: bool = eng.local_mouse()
                             eng.push(output.view_of())
                             eng.ingest()
+                            if to_child.len() < PENDING_CAP {
+                                to_child.push_bytes(eng.replies.view_of())
+                                eng.replies.clear()
+                            }
                             if local != eng.local_mouse() { wake.reset_drag() }
                         }
                         if child.is_eof() { eng.end_input() }
@@ -199,7 +211,7 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine, host: HostProbe) -> Op
                         }
                         to_child.consume(n)
                     }
-                } else if event.token.raw == 2 && input_open && to_child.len() < PENDING_CAP {
+                } else if pass == 1 && event.token.raw == 2 && input_open && to_child.len() < PENDING_CAP {
                     let n: i64 = std.os.Libc.read(0, mut input) catch {
                         std.os.Errno { code } => if code == std.os.EINTR || code == std.os.EAGAIN { -1 } else { 0 },
                     }
@@ -228,6 +240,7 @@ priv fn command_loop(mut child: pty.Pty, mut eng: Engine, host: HostProbe) -> Op
                         signal_command(mut child, .Hangup)
                     }
                 }
+            }
             }
         } else if wait > 0 {
             std.sys.Clock.sleep(std.time.nanos(wait))

@@ -61,6 +61,8 @@ pub linear struct Engine {
     pub cursor_relay: CursorRelay = CursorRelay {},
     pub local_mouse_allowed: bool = true,
     pub reviewing: bool = false,
+    pub underline_styles: bool = true,
+    pub underline_colors: bool = true,
     priv displayed_cursor: Option<vt.Cursor> = .None,
     pub command: bool,
     pub replies: std.bytes.Bytes,
@@ -380,6 +382,11 @@ priv fn Engine.wind_down(mut e: Engine) needs { vt.Native } {
         e.done = true
         return
     }
+    if e.command && !e.content && !e.dirty {
+        e.close()
+        e.done = true
+        return
+    }
     let settle: u64 = e.opts.fps * 3 / 2
     let fade: u64 = std.num.max(e.opts.fps * 3 / 4, 1)
     e.ending += 1
@@ -463,6 +470,8 @@ priv fn Engine.paint(mut e: Engine, animate: bool) needs { vt.Native } {
     if !e.opened && e.content { e.open() }
     if !e.command { e.relay_modes() }
     if e.opened {
+        e.rend.underline_styles = e.underline_styles
+        e.rend.underline_colors = e.underline_colors
         if animate && !e.reviewing {
             e.liquid.ambient()
             e.liquid.step()

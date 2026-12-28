@@ -76,7 +76,7 @@ test "unrecognized XTGETTCAP names get an unsupported answer instead of Ghostty 
     provide { vt.Native } {
         let t: vt.Terminal = vt.Terminal.new(2, 8)
         defer vt.Terminal.close(move t)
-        t.profile(HOST_BASE)
+        t.profile(HOST_BASE | (1 << 40))
         // TN, Smulx, and an unsupported overline capability Smol.
         t.feed_str("\x1bP+q544e;536d756c78;536d6f6c\x1b\\")
         let events: Vec<vt.Event> = []
@@ -88,4 +88,30 @@ test "unrecognized XTGETTCAP names get an unsupported answer instead of Ghostty 
         assert text.contains("\x1bP1+r536D756C78=")
         assert text.contains("\x1bP0+r536D6F6C\x1b\\")
     }
+}
+
+test "legacy visual profile falls back to single uncolored underlines" {
+    let r: Renderer = Renderer.new(1, 2, false, 0)
+    r.underline_styles = false
+    r.underline_colors = false
+    let samples: Vec<CellSample> = blank_samples(1, 2)
+    samples[0] = CellSample { cp: 'X', width: 1, fg: DEFAULT_COLOR, bg: DEFAULT_COLOR, attrs: ATTR_UNDERLINE | (3 << 8), underline: 0x112233 }
+    let pixels: Vec<u32> = Vec.filled(4, 0x220000)
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    r.render(samples, pixels, Map.new(), mut out)
+    let text: str = out.to_str()?
+    assert !text.contains("4:3")
+    assert !text.contains("58;")
+    provide { vt.Native } {
+        let t: vt.Terminal = vt.Terminal.new(1, 2)
+        defer vt.Terminal.close(move t)
+        t.feed(out.view_of())
+        let shown: Vec<CellSample> = sample_frame(t, 1, 2)
+        assert shown[0].attrs == ATTR_UNDERLINE
+        assert shown[0].underline == DEFAULT_COLOR
+    }
+    out.clear()
+    samples[0].underline = 0x445566
+    assert r.render(samples, pixels, Map.new(), mut out) == 1
+    assert !out.to_str()?.contains("\x1b[m")
 }
