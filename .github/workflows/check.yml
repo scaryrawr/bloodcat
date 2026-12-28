@@ -13,7 +13,18 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    name: Check ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-26
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: linux-amd64
+            runner: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -21,6 +32,7 @@ jobs:
         run: python3 scripts/check_blood_pin.py
       - name: Install the pinned compiler
         uses: ./.github/actions/setup-blood
+      - uses: ./.github/actions/setup-ghostty
       - name: Fetch the locked dependencies
         run: blood pkg fetch
       - name: Check, lint and test
@@ -34,9 +46,13 @@ jobs:
           ./lolblood --version
           # stdout is not a terminal here, so the stream must come out untouched
           test "$(printf 'hello\nworld\n' | ./lolblood)" = "$(printf 'hello\nworld\n')"
-      - name: Install editors for interactive regressions
+      - name: Install applications for interactive regressions (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y neovim vim
+          sudo apt-get install -y neovim vim fish tmux
+      - name: Install applications for interactive regressions (macOS)
+        if: runner.os == 'macOS'
+        run: brew install neovim fish tmux
       - name: Exercise interactive pipelines on a pseudo-terminal
         run: python3 -m unittest discover -s tests -v

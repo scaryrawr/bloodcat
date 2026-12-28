@@ -22,7 +22,7 @@ jobs:
       matrix:
         include:
           - platform: macos-arm64
-            runner: macos-15
+            runner: macos-26
           - platform: linux-arm64
             runner: ubuntu-24.04-arm
           - platform: linux-amd64
@@ -46,6 +46,7 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-blood
+      - uses: ./.github/actions/setup-ghostty
       - name: Fetch dependencies, test and build
         shell: bash
         run: |
@@ -66,7 +67,8 @@ jobs:
           test "$(./lolblood --version)" = "lolblood $VERSION"
           test "$(printf 'hello\nworld\n' | ./lolblood)" = "$(printf 'hello\nworld\n')"
           mkdir -p dist
-          tar -czf "dist/lolblood-v${VERSION}-${PLATFORM}.tar.gz" lolblood LICENSE
+          cp vendor/ghostty/THIRD_PARTY_NOTICES .cache/THIRD_PARTY_NOTICES
+          tar -czf "dist/lolblood-v${VERSION}-${PLATFORM}.tar.gz" lolblood LICENSE -C .cache THIRD_PARTY_NOTICES
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lolblood-${{ matrix.platform }}

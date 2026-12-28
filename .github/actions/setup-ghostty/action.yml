@@ -1,0 +1,24 @@
+name: Build libghostty-vt
+description: Install pinned Zig and build the checksum-pinned static terminal backend
+runs:
+  using: composite
+  steps:
+    - name: Install Zig 0.17.1
+      shell: bash
+      run: |
+        set -euo pipefail
+        case "$(uname -s)-$(uname -m)" in
+          Linux-x86_64) platform=x86_64-linux; checksum=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a ;;
+          Linux-aarch64) platform=aarch64-linux; checksum=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795 ;;
+          Darwin-arm64) platform=aarch64-macos; checksum=75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d ;;
+          *) echo "Unsupported Zig host" >&2; exit 1 ;;
+        esac
+        mkdir -p "$RUNNER_TEMP/lolblood-zig"
+        cd "$RUNNER_TEMP/lolblood-zig"
+        curl -fsSL --retry 3 "https://ziglang.org/download/0.17.1/zig-${platform}-0.17.1.tar.xz" -o zig.tar.xz
+        echo "$checksum  zig.tar.xz" | shasum -a 256 -c -
+        tar -xf zig.tar.xz
+        echo "$PWD/zig-${platform}-0.17.1" >> "$GITHUB_PATH"
+    - name: Build libghostty-vt 1.1.0
+      shell: bash
+      run: python3 scripts/build_ghostty.py
