@@ -15,5 +15,5 @@ Package {
         Dep { name: "pty", source: .Blood, caps: [.Env, .Process], allow_ffi: true },
         Dep { name: "terminal", source: .Blood, caps: [.Env, .Stdio, .Tty], allow_ffi: true },
     ]
-    toolchain: "0.0.25"
+    toolchain: "0.0.26"
 }

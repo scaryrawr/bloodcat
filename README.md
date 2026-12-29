@@ -234,8 +234,9 @@ third-party license notices are installed under `<prefix>/share/licenses/lolbloo
 
 ## Build, run and test
 
-The project is pinned to Blood **0.0.25**, matching the dependencies and CI
-compiler. Install that toolchain with `blood toolchain install 0.0.25` if needed.
+The project is pinned to Blood **0.0.26**, matching the dependencies and CI
+compiler. Install that toolchain with `blood toolchain install 0.0.26` if needed.
+To move the pin to the latest Blood release, run `python3 scripts/update_blood.py`.
 The native terminal backend is pinned separately to **libghostty-vt 1.1.0**.
 Its source and dependency archives are SHA-256 checked before building.
 See [the terminal backend guide](docs/terminal-backend.md) for the adapter,
