@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "mouse relay can resume after reset and close disables active reporting" {
     let relay: MouseRelay = MouseRelay.new()

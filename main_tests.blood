@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "command delimiter keeps child arguments verbatim and options belong before it" {
     let cli: Cli = parse_args(["--fps", "60", "--", "nvim", "--clean", "a file.txt", "--fps", "--help", ""])

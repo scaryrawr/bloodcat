@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// A pipe has no winsize ioctl. Relay Neovim's in-band resize negotiation to
 /// the real terminal; its replies go straight to the producer's tty stdin.

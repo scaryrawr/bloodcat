@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// Fixed clock steps keep simulation tests independent of machine speed.
 pub fn Engine.tick(mut e: Engine) needs { vt.Native } {

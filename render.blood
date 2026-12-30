@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// The glyph that carries two liquid pixels in one cell: its foreground paints
 /// the top half, the cell background the bottom half.
@@ -362,7 +362,7 @@ priv fn Renderer.set_link(mut r: Renderer, id: u32, mut out: std.bytes.Bytes) {
                 if ch >= 32 && !(ch >= 127 && ch <= 159) { std.text.push_char(mut clean, ch) }
             }
             if !clean.is_empty() {
-                out.push_str("\x1b]8;id=lolblood-${id};${clean}\x1b\\")
+                out.push_str("\x1b]8;id=bloodcat-${id};${clean}\x1b\\")
                 r.cur_link = id
             }
         }

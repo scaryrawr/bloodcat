@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "review scrolls retained output and copies a keyboard selection without child input" {
     provide { vt.Native } {

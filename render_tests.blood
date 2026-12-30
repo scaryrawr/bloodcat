@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 priv fn pool(rows: u64, cols: u64, seed: u64) -> Vec<u32> {
     let n: u64 = cols * rows * 2

@@ -2,7 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["pyte", "pillow"]
 # ///
-"""Regenerate the README GIFs: run each demo through ./lolblood on a pseudo
+"""Regenerate the README GIFs: run each demo through ./bloodcat on a pseudo
 terminal (typing into it, or dragging its size, where the demo needs it),
 redraw the recording with Pillow, and encode it with ffmpeg and gifsicle.
 
@@ -33,14 +33,14 @@ import pyte
 from PIL import Image, ImageDraw, ImageFont
 
 DOCS = Path(__file__).resolve().parent
-LOLBLOOD = DOCS.parent / "lolblood"
+BLOODCAT = DOCS.parent / "bloodcat"
 COLS, ROWS = 80, 24
 FPS = 12.5  # a GIF frame lasts 8 centiseconds
 PAD = 12
 FONT_PX = 14
 BG, FG = (12, 12, 12), (204, 204, 204)
 DESK, EDGE = (38, 38, 42), (90, 90, 96)  # around a window dragged smaller
-OPEN = "\x1b[?1049h"  # lolblood takes over the screen
+OPEN = "\x1b[?1049h"  # bloodcat takes over the screen
 BEGIN, END = "\x1b[?2026h", "\x1b[?2026l"
 ESC = "\x1b"
 
@@ -48,7 +48,7 @@ ESC = "\x1b"
 @dataclass
 class Clip:
     command: str
-    seconds: float  # shown, counted from when lolblood opens its screen
+    seconds: float  # shown, counted from when bloodcat opens its screen
     lead: float = 0.0  # skipped after it opens
     # what happens on the pty, each after a pause (counted from the open):
     # a str is typed, a (cols, rows) pair resizes the window
@@ -63,7 +63,7 @@ def drag(cols0, rows0, cols1, rows1, steps=12, every=0.033):
 
 
 CLIPS = {
-    "sl": Clip("sl -a", 10.4),  # ends before lolblood drains the pool
+    "sl": Clip("sl -a", 10.4),  # ends before bloodcat drains the pool
     "cmatrix": Clip("cmatrix", 9.0, lead=0.1),
     "vim": Clip("vim --clean grimoire.txt", 17.2, lead=0.15, script=[
         (0.55, "i"),
@@ -106,13 +106,13 @@ def set_size(fd, cols, rows):
 
 
 def record(clip, cwd):
-    """Run the clip's command piped into lolblood on a COLSxROWS pty; return
-    (seconds when lolblood opened, [(seconds, text or (cols, rows))])."""
+    """Run the clip's command piped into bloodcat on a COLSxROWS pty; return
+    (seconds when bloodcat opened, [(seconds, text or (cols, rows))])."""
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(cwd)
         os.environ.update(TERM="xterm-256color", COLORTERM="truecolor")
-        os.execvp("sh", ["sh", "-c", f"{clip.command} | {shlex.quote(str(LOLBLOOD))}"])
+        os.execvp("sh", ["sh", "-c", f"{clip.command} | {shlex.quote(str(BLOODCAT))}"])
     set_size(fd, COLS, ROWS)
     decode = codecs.getincrementaldecoder("utf-8")("replace")
     plan, sent = timeline(clip.script), 0
@@ -142,7 +142,7 @@ def record(clip, cwd):
                     os.write(fd, action)
                 sent += 1
             if not stopping and now > opened + clip.lead + clip.seconds + 0.5:
-                os.killpg(pid, signal.SIGINT)  # lolblood gives the screen back at once
+                os.killpg(pid, signal.SIGINT)  # bloodcat gives the screen back at once
                 stopping = True
         if now > 120:
             os.killpg(pid, signal.SIGKILL)
@@ -150,7 +150,7 @@ def record(clip, cwd):
     os.close(fd)
     os.waitpid(pid, 0)
     if opened is None:
-        raise SystemExit(f"{clip.command}: lolblood never opened its screen")
+        raise SystemExit(f"{clip.command}: bloodcat never opened its screen")
     if sent < len(plan):
         raise SystemExit(f"{clip.command}: exited before its script was done")
     return opened, events
@@ -234,7 +234,7 @@ def encode(images, out, work):
 
 
 def main():
-    if not LOLBLOOD.exists():
+    if not BLOODCAT.exists():
         raise SystemExit("build it first: blood build")
     names = sys.argv[1:] or list(CLIPS)
     unknown = [n for n in names if n not in CLIPS]

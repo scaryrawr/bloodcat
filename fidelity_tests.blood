@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "underlines keep their style and color including on default-background spaces" {
     provide { vt.Native } {

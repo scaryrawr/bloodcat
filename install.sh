@@ -5,7 +5,7 @@ usage() {
     cat <<'EOF'
 Usage: ./install.sh [--prefix PREFIX]
 
-Build and install the lolblood release binary.
+Build and install the bloodcat release binary.
 
 The default prefix is $HOME/.local. PREFIX may also be set in the environment;
 the command-line option takes precedence.
@@ -51,7 +51,7 @@ fi
 repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 mkdir -p "$prefix/bin"
 bin_dir=$(CDPATH='' cd -- "$prefix/bin" && pwd)
-tmp_dir=$(mktemp -d "$bin_dir/.lolblood-install.XXXXXX")
+tmp_dir=$(mktemp -d "$bin_dir/.bloodcat-install.XXXXXX")
 
 cleanup() {
     rm -rf "$tmp_dir"
@@ -62,12 +62,12 @@ trap 'exit 1' 1 2 3 15
 (
     cd "$repo_dir"
     python3 scripts/build_ghostty.py
-    blood build --release -o "$tmp_dir/lolblood"
+    blood build --release -o "$tmp_dir/bloodcat"
 )
-license_dir="$prefix/share/licenses/lolblood"
+license_dir="$prefix/share/licenses/bloodcat"
 mkdir -p "$license_dir"
 cp "$repo_dir/LICENSE" "$license_dir/LICENSE"
 cp "$repo_dir/vendor/ghostty/THIRD_PARTY_NOTICES" "$license_dir/THIRD_PARTY_NOTICES"
-chmod 755 "$tmp_dir/lolblood"
-mv -f "$tmp_dir/lolblood" "$bin_dir/lolblood"
-printf 'Installed %s\n' "$bin_dir/lolblood"
+chmod 755 "$tmp_dir/bloodcat"
+mv -f "$tmp_dir/bloodcat" "$bin_dir/bloodcat"
+printf 'Installed %s\n' "$bin_dir/bloodcat"

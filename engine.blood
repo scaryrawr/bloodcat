@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// Bytes read from the pipe but not yet shown: past this the reader stops
 /// reading and the producer blocks on its pipe (backpressure).
@@ -41,7 +41,7 @@ pub fn Options.default() -> Options {
     Options { fps: 30, flat: false, pace: true, speed: 90, threshold: 3, thickness: DEFAULT_THICKNESS, splashiness: DEFAULT_SPLASHINESS, drips: DEFAULT_DRIPS }
 }
 
-/// The lolblood pipeline.
+/// The bloodcat pipeline.
 ///
 /// The piped stream is parsed by a VT emulator, which is the source of truth
 /// for what the program drew. Each tick the engine feeds the emulator (spread

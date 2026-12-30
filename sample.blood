@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// One sampled viewport cell for a frame.
 ///

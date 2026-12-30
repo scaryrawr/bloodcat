@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "indexed colors resolve through the standard palette, cube and gray ramp" {
     provide { vt.Native } {

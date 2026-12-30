@@ -1,23 +1,23 @@
-# lolblood
+# bloodcat
 
-lolcat for motion: pipe any terminal tool through `lolblood` and the terminal
+lolcat for motion: pipe any terminal tool through `bloodcat` and the terminal
 fills with a pool of blood that ripples wherever the output moves.
 
 ```sh
-sl -a | lolblood
-cmatrix | lolblood
-vim | lolblood
-nvim | lolblood
-lolblood -- nvim
-lolblood -- htop
-cat some-huge-file | lolblood
+sl -a | bloodcat
+cmatrix | bloodcat
+vim | bloodcat
+nvim | bloodcat
+bloodcat -- nvim
+bloodcat -- htop
+cat some-huge-file | bloodcat
 ```
 
-![sl -a | lolblood](docs/sl.gif)
+![sl -a | bloodcat](docs/sl.gif)
 
-![cmatrix | lolblood](docs/cmatrix.gif)
+![cmatrix | bloodcat](docs/cmatrix.gif)
 
-![vim | lolblood](docs/vim.gif)
+![vim | bloodcat](docs/vim.gif)
 
 ![dragging the window smaller and back](docs/resize.gif)
 
@@ -38,8 +38,8 @@ darker patch of pool. Colors, attributes, wide glyphs and emoji carry through.
 ## Usage
 
 ```
-COMMAND | lolblood [options]
-lolblood [options] -- COMMAND [args...]
+COMMAND | bloodcat [options]
+bloodcat [options] -- COMMAND [args...]
 
   --fps N      frames per second, 5-120 (default 30)
   --theme MODEL
@@ -58,14 +58,14 @@ lolblood [options] -- COMMAND [args...]
   -V, --version
 ```
 
-- **Launch a TUI directly** with `lolblood -- nvim`, `lolblood -- htop`, or
-  `lolblood -- your-command args...`. The app gets a real pseudo-terminal on
+- **Launch a TUI directly** with `bloodcat -- nvim`, `bloodcat -- htop`, or
+  `bloodcat -- your-command args...`. The app gets a real pseudo-terminal on
   stdin, stdout, and stderr, with the current dimensions and live resizing.
   Its working directory and environment are inherited; arguments after `--`
-  belong to the app and are passed literally, without a shell. Put lolblood's
-  options first, for example `lolblood --drips 0 -- nvim --clean file.txt`.
+  belong to the app and are passed literally, without a shell. Put bloodcat's
+  options first, for example `bloodcat --drips 0 -- nvim --clean file.txt`.
   Command mode requires a terminal on stdin and stdout.
-- **Run an interactive shell** with `lolblood --mouse always -- fish`.
+- **Run an interactive shell** with `bloodcat --mouse always -- fish`.
   In command mode, typed text, cursor changes and terminal replies can update
   between animation frames. `--fps` controls the liquid. The display still
   uses the alternate screen with bounded, local scrollback (see below).
@@ -91,29 +91,29 @@ lolblood [options] -- COMMAND [args...]
   OSC 133 prompt marks stay in virtual history; `[` and `]` in review mode navigate
   between prompts instead of placing incorrect marks at the host renderer's cursor.
 - **Suspend and resume:** `Ctrl+Z` in a hosted shell retains normal shell job
-  control. When a directly hosted app suspends, or lolblood receives SIGTSTP,
-  lolblood restores the screen, input protocols, cursor styling, and termios before
+  control. When a directly hosted app suspends, or bloodcat receives SIGTSTP,
+  bloodcat restores the screen, input protocols, cursor styling, and termios before
   stopping itself. Use `fg` to resume. A background `bg` does not take over the tty.
   SIGKILL and externally forced SIGSTOP cannot run cleanup handlers.
 - **Terminal fidelity:** cursor shape/blink/color, styled and colored underlines,
   underlined spaces, and OSC 8 links survive rendering. Startup probes gate advanced
   keyboard and mouse protocols on actual host support; unsupported hosts keep
   legacy input. Child terminal-identification environment variables describe
-  lolblood, not the outer terminal.
+  bloodcat, not the outer terminal.
 - **Click and drag through the liquid** in command mode. A press makes a
   splash and dragging leaves a wake, even when the app is idle. `--mouse auto`
   follows the app's mouse settings. `--mouse always` also captures clicks and
-  drags when the app hasn't requested mouse input. In that case lolblood
+  drags when the app hasn't requested mouse input. In that case bloodcat
   consumes mouse reports (including wheel events) locally. For text selection
   use your terminal's override, often Shift-drag. A standalone Escape may
-  wait up to 25 ms while lolblood checks for a split mouse report.
+  wait up to 25 ms while bloodcat checks for a split mouse report.
   When a TUI enables mouse tracking, its requested protocols take over and
   its mouse input passes through unchanged. `--mouse off` disables pointer
   effects while preserving the app's mouse input. Effects use
   SGR mouse reports (including pixel coordinates when available), supported
   by Neovim and most modern mouse-aware TUIs, and honor `--splashiness`.
   Other mouse encodings are still passed through, without pointer effects.
-  `Ctrl+C` goes to the child app, and lolblood returns the child's exit code.
+  `Ctrl+C` goes to the child app, and bloodcat returns the child's exit code.
 - **Full-screen programs** (`sl`, `cmatrix`, anything that uses the alternate
   screen) are shown live and never slowed down. When the program ends (the train
   leaves, you press `q` in cmatrix) the surface settles, the pool drains and
@@ -121,15 +121,15 @@ lolblood [options] -- COMMAND [args...]
 - **Interactive programs** work too: your keys still go to the program, and
   every keystroke ripples the pool. vim warns `Output is not to a terminal`,
   waits a second and carries on. Neovim works with the same pipe syntax:
-  lolblood supplies raw keyboard mode when a full-screen program leaves the
+  bloodcat supplies raw keyboard mode when a full-screen program leaves the
   terminal line-buffered, and restores it when the program leaves or exits.
   Programs that already manage raw mode (like vim) keep ownership of it.
-  For Neovim's dimensions and live resizing, lolblood relays in-band resize
+  For Neovim's dimensions and live resizing, bloodcat relays in-band resize
   negotiation (`?2048`) to your terminal; the terminal's size reports go
   directly to Neovim's keyboard input.
   Mouse tracking and report encodings are relayed too, so clicks, dragging,
   and scrolling reach the program directly. Reporting is disabled when the
-  program leaves the alternate screen, exits, or lolblood is interrupted.
+  program leaves the alternate screen, exits, or bloodcat is interrupted.
   This pipe syntax remains available, but input goes directly to the producer,
   so pointer-driven splashes require command mode.
 - **Plain text** (`cat`, `git log`, build output) is paced so it scrolls where
@@ -159,10 +159,10 @@ lolblood [options] -- COMMAND [args...]
   attributes still work. LSD and ocean styles are not offered.
 
   ```sh
-  sl -a | lolblood
-  lolblood --theme cyan -- fish
-  cmatrix | lolblood --theme purple
-  cat README.md | lolblood --theme '#40c9ff'
+  sl -a | bloodcat
+  bloodcat --theme cyan -- fish
+  cmatrix | bloodcat --theme purple
+  cat README.md | bloodcat --theme '#40c9ff'
   ```
 
   Actual terminal captures (blood, blue, purple, white, black,
@@ -171,9 +171,9 @@ lolblood [options] -- COMMAND [args...]
   ![Animated blood and single-hue liquid backgrounds](docs/themes.png)
 - **Ctrl+C** (or Ctrl+\\) in pipe mode gives the terminal back immediately and
   drops the rest of the stream. In command mode these keys go to the app;
-  terminating lolblood externally restores the terminal and closes the child.
+  terminating bloodcat externally restores the terminal and closes the child.
 - When stdout is not a terminal the stream is copied through untouched, so
-  `cmd | lolblood > file` and `cmd | lolblood | less` behave like `cat`.
+  `cmd | bloodcat > file` and `cmd | bloodcat | less` behave like `cat`.
 - It needs a truecolor terminal: it draws with 24-bit color and the half-block
   character `▀`. Terminals that support synchronized updates (`?2026`) show
   each frame atomically; the others ignore the markers.
@@ -211,26 +211,26 @@ lolblood [options] -- COMMAND [args...]
 
 ## Install
 
-Build the release and install it as `~/.local/bin/lolblood`:
+Build the release and install it as `~/.local/bin/bloodcat`:
 
 ```sh
 ./install.sh
 ```
 
 Use `PREFIX` or `--prefix` to install somewhere else. The binary is written to
-`<prefix>/bin/lolblood`; the command-line option takes precedence over the
+`<prefix>/bin/bloodcat`; the command-line option takes precedence over the
 environment variable.
 
 ```sh
 PREFIX="$HOME/.local" ./install.sh
-./install.sh --prefix /opt/lolblood
+./install.sh --prefix /opt/bloodcat
 ```
 
 Make sure the resulting `bin` directory is on your `PATH`.
 Source installation requires Blood, a C compiler, Python 3.12+, `curl`, and
 **Zig 0.17.x**. The installer builds the pinned terminal library automatically.
 The resulting binary does not require Zig or a separate Ghostty installation;
-third-party license notices are installed under `<prefix>/share/licenses/lolblood`.
+third-party license notices are installed under `<prefix>/share/licenses/bloodcat`.
 
 ## Build, run and test
 
@@ -244,9 +244,9 @@ protocol boundaries, and real Neovim/fish/nested-tmux test coverage.
 
 ```sh
 python3 scripts/build_ghostty.py     # requires Zig 0.17.x; cached after first build
-blood build                        # -> ./lolblood
-sl -a | ./lolblood
-./lolblood -- nvim --clean
+blood build                        # -> ./bloodcat
+sl -a | ./bloodcat
+./bloodcat -- nvim --clean
 cmatrix | blood run -- --fps 20    # or straight from source
 blood test
 python3 -m unittest discover -s tests -v  # install nvim, vim, fish and tmux
@@ -275,9 +275,9 @@ Versions with a `-` suffix are marked as prereleases. Pull requests also run the
 builds without publishing; after the workflow is on the default branch it can
 be run manually from a branch as well.
 
-Each release contains `lolblood-v<VERSION>-<platform>.tar.gz` for
+Each release contains `bloodcat-v<VERSION>-<platform>.tar.gz` for
 `macos-arm64`, `linux-arm64` and `linux-amd64`, plus `SHA256SUMS.txt`. Each
-archive contains `lolblood`, `LICENSE`, and `THIRD_PARTY_NOTICES` at its root. These
+archive contains `bloodcat`, `LICENSE`, and `THIRD_PARTY_NOTICES` at its root. These
 stable names and checksums can be used by a future Homebrew formula. Linux
 binaries use the generic CPU baseline and are dynamically linked against the
 Ubuntu 24.04 runner's glibc (2.39); they are not intended for older glibc or
@@ -287,7 +287,7 @@ native runner avoids relying on an Apple SDK and linker on Linux.
 ## Limitations
 
 - Truecolor only: there is no 256- or 16-color fallback.
-- A busy full-screen program on a very large terminal makes lolblood write a
+- A busy full-screen program on a very large terminal makes bloodcat write a
   lot: cmatrix on a 255x52 terminal is about 2 MB/s at the default 30 fps and
   roughly half that at `--fps 15`.
 - Without `-- COMMAND`, input must come through a pipe; a terminal on stdin is
@@ -303,7 +303,7 @@ blood build && uv run docs/make-gifs.py    # or: ... docs/make-gifs.py vim
 ```
 
 Runs each demo (`sl -a`, `cmatrix`, `vim` with scripted typing, and a window
-drag over `vim`) through `./lolblood` on an 80x24 pseudo terminal, redraws the
+drag over `vim`) through `./bloodcat` on an 80x24 pseudo terminal, redraws the
 recording with Pillow and encodes it with ffmpeg and gifsicle. It needs `sl`,
 `cmatrix`, `vim`, ffmpeg, gifsicle and fontconfig on the machine (it prefers
 Source Code Pro and takes whatever fontconfig falls back to).
@@ -313,6 +313,6 @@ Regenerate the color-model comparison from the compiled binary with
 
 ## License
 
-lolblood is MIT, see [LICENSE](LICENSE). Statically linked dependencies retain
+bloodcat is MIT, see [LICENSE](LICENSE). Statically linked dependencies retain
 their own licenses; builds generate `vendor/ghostty/THIRD_PARTY_NOTICES`, which
 is included in releases and source installations.

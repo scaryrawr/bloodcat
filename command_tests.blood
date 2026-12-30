@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "initial Kitty push and cleanup share the outer alternate screen" {
     provide { vt.Native } {

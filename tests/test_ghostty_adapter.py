@@ -17,7 +17,7 @@ class NativeAdapterTests(unittest.TestCase):
         clang = shutil.which("clang")
         if clang is None:
             self.skipTest("clang is not installed")
-        with tempfile.TemporaryDirectory(prefix="lolblood-native-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="bloodcat-native-") as temporary:
             binary = Path(temporary) / "adapter-test"
             subprocess.run(
                 [clang, "-std=c11", "-Wall", "-Wextra", "-Werror", "-g",

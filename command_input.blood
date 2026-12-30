@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// Mirror the input protocols requested by the PTY child. We observe input,
 /// never re-encode it, so the real terminal must emit what the child expects.

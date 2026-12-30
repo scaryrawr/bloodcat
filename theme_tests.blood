@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "themes accept presets, named colors and exact hex codes" {
     assert parse_theme("blood") == .Some(.Blood)

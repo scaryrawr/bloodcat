@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKLOAD = ROOT / ".agents/skills/lolblood-perf/scripts/workload.py"
+WORKLOAD = ROOT / ".agents/skills/bloodcat-perf/scripts/workload.py"
 
 
 class WorkloadTests(unittest.TestCase):

@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// Input still goes directly to the producer's tty stdin. Mirror its parsed
 /// mouse modes on the real terminal so reports use the encoding it expects.

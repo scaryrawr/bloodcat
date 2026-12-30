@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// Publish virtual cursor styling without leaking it back into the parent shell.
 pub linear struct CursorRelay {

@@ -6,7 +6,7 @@
 *.exp
 *.o
 *.obj
-/lolblood
+/bloodcat
 __pycache__/
 /.cache/
 /vendor/ghostty/

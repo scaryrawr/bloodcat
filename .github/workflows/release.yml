@@ -64,14 +64,14 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
-          test "$(./lolblood --version)" = "lolblood $VERSION"
-          test "$(printf 'hello\nworld\n' | ./lolblood)" = "$(printf 'hello\nworld\n')"
+          test "$(./bloodcat --version)" = "bloodcat $VERSION"
+          test "$(printf 'hello\nworld\n' | ./bloodcat)" = "$(printf 'hello\nworld\n')"
           mkdir -p dist
           cp vendor/ghostty/THIRD_PARTY_NOTICES .cache/THIRD_PARTY_NOTICES
-          tar -czf "dist/lolblood-v${VERSION}-${PLATFORM}.tar.gz" lolblood LICENSE -C .cache THIRD_PARTY_NOTICES
+          tar -czf "dist/bloodcat-v${VERSION}-${PLATFORM}.tar.gz" bloodcat LICENSE -C .cache THIRD_PARTY_NOTICES
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: lolblood-${{ matrix.platform }}
+          name: bloodcat-${{ matrix.platform }}
           path: dist/*.tar.gz
           if-no-files-found: error
 
@@ -95,9 +95,9 @@ jobs:
           set -euo pipefail
           cd dist
           for platform in macos-arm64 linux-arm64 linux-amd64; do
-            test -f "lolblood-${TAG}-${platform}.tar.gz"
+            test -f "bloodcat-${TAG}-${platform}.tar.gz"
           done
-          sha256sum "lolblood-${TAG}-macos-arm64.tar.gz" "lolblood-${TAG}-linux-arm64.tar.gz" "lolblood-${TAG}-linux-amd64.tar.gz" > SHA256SUMS.txt
+          sha256sum "bloodcat-${TAG}-macos-arm64.tar.gz" "bloodcat-${TAG}-linux-arm64.tar.gz" "bloodcat-${TAG}-linux-amd64.tar.gz" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -105,5 +105,5 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true
           files: |
-            dist/lolblood-*.tar.gz
+            dist/bloodcat-*.tar.gz
             dist/SHA256SUMS.txt

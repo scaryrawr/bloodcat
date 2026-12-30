@@ -53,7 +53,7 @@ def main():
         cwd=source, check=True,
         env={**os.environ, "ZIG_GLOBAL_CACHE_DIR": str(cache / "build-cache")},
     )
-    # Ship/link only the static library; installed lolblood needs no dylib/so.
+    # Ship/link only the static library; installed bloodcat needs no dylib/so.
     vendor = ROOT / "vendor" / "ghostty"
     (vendor / "lib").mkdir(parents=True, exist_ok=True)
     shutil.copy2(prefix / "lib" / "libghostty-vt.a", vendor / "lib")

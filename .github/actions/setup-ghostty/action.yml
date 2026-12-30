@@ -13,8 +13,8 @@ runs:
           Darwin-arm64) platform=aarch64-macos; checksum=75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d ;;
           *) echo "Unsupported Zig host" >&2; exit 1 ;;
         esac
-        mkdir -p "$RUNNER_TEMP/lolblood-zig"
-        cd "$RUNNER_TEMP/lolblood-zig"
+        mkdir -p "$RUNNER_TEMP/bloodcat-zig"
+        cd "$RUNNER_TEMP/bloodcat-zig"
         curl -fsSL --retry 3 "https://ziglang.org/download/0.17.1/zig-${platform}-0.17.1.tar.xz" -o zig.tar.xz
         echo "$checksum  zig.tar.xz" | shasum -a 256 -c -
         tar -xf zig.tar.xz

@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// The original blood pool or a single-hue liquid palette.
 @derive(Copy, Eq)

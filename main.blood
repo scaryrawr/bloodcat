@@ -1,12 +1,12 @@
-namespace lolblood
+namespace bloodcat
 
 pub const VERSION: str = "0.1.0"
 
 pub const USAGE: str = """
-lolblood - put the terminal in a pool of blood that the output stirs
+bloodcat - put the terminal in a pool of blood that the output stirs
 
-usage: COMMAND | lolblood [options]
-       lolblood [options] -- COMMAND [args...]
+usage: COMMAND | bloodcat [options]
+       bloodcat [options] -- COMMAND [args...]
 
 Whatever a program draws (sl, cmatrix, cat of a large file, ...) is shown on
 the alternate screen over a liquid that ripples where the output moves.
@@ -227,7 +227,7 @@ priv fn read_some(mut inp: std.bytes.Bytes) -> Got needs { std.sys.Stdio } {
 }
 
 priv fn close_watcher(move w: std.sys.SignalWatcher) needs { std.sys.Signals, std.sys.Stdio } {
-    std.sys.Signals.close(move w) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("lolblood: could not close the signal watcher") }
+    std.sys.Signals.close(move w) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("bloodcat: could not close the signal watcher") }
 }
 
 /// stdout is not a terminal: nothing to paint, copy the stream through.
@@ -254,7 +254,7 @@ priv fn passthrough() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
 /// ends.
 priv fn run(opts: Options) -> u8 needs { vt.Native, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, InputTty } fails { std.sys.IoError } {
     if !block_stdout() {
-        std.sys.Stdio.eprintln("lolblood: could not make the terminal blocking; output may be cut short")
+        std.sys.Stdio.eprintln("bloodcat: could not make the terminal blocking; output may be cut short")
     }
     let size: Size = detect_size()
     let eng: Engine = Engine.new(size.rows, size.cols, opts)
@@ -337,7 +337,7 @@ priv fn run(opts: Options) -> u8 needs { vt.Native, std.sys.Stdio, std.sys.Env, 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock } fails { std.sys.IoError } {
     provide { vt.Native } {
         let args: Vec<str> = std.os.args()
-        if args.len() > 1 && args[0] == "--lolblood-pty-session" {
+        if args.len() > 1 && args[0] == "--bloodcat-pty-session" {
             let wire: std.bytes.Bytes = command_blob(args[1..args.len()])
             return provide { InputTty } { InputTty.session(wire.view_of()).to_u8() }
         }
@@ -347,22 +347,22 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Pol
             return 0
         }
         if cli.version {
-            std.sys.Stdio.write_out(std.bytes.of_str("lolblood $VERSION\n"))?
+            std.sys.Stdio.write_out(std.bytes.of_str("bloodcat $VERSION\n"))?
             return 0
         }
         if cli.error != "" {
-            std.sys.Stdio.eprintln("lolblood: ${cli.error} (see --help)")
+            std.sys.Stdio.eprintln("bloodcat: ${cli.error} (see --help)")
             return 2
         }
         if !cli.command.is_empty() {
             if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) {
-                std.sys.Stdio.eprintln("lolblood: command mode needs a terminal on stdin and stdout")
+                std.sys.Stdio.eprintln("bloodcat: command mode needs a terminal on stdin and stdout")
                 return 2
             }
             return provide { pty.PtySys, InputTty } { run_command(cli.command, cli.opts) }
         }
         if std.sys.Stdio.is_tty(0) {
-            std.sys.Stdio.eprintln("lolblood: reads its input from a pipe, e.g.  sl | lolblood  (see --help)")
+            std.sys.Stdio.eprintln("bloodcat: reads its input from a pipe, e.g.  sl | bloodcat  (see --help)")
             return 2
         }
         if !std.sys.Stdio.is_tty(1) {

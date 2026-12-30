@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// Bits use the native adapter's input-mode projection. Screen-local behavior
 /// remains supported independently of the outer terminal's input encodings.
@@ -157,7 +157,7 @@ pub fn HostProbe.restore(p: HostProbe) needs { std.sys.Stdio } {
         if (p.mask & bit) != 0 { bytes.push_str(if (p.baseline & bit) != 0 { "\x1b[?${mode}h" } else { "\x1b[?${mode}l" }) }
     }
     if p.mok_level is .Some(level) { bytes.push_str("\x1b[>4;${level}m") }
-    std.sys.Stdio.write_out(bytes.view_of()) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("lolblood: could not restore host input protocols") }
+    std.sys.Stdio.write_out(bytes.view_of()) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("bloodcat: could not restore host input protocols") }
 }
 
 pub fn probe_host() -> HostProbe needs { std.sys.Stdio, std.os.Libc, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {

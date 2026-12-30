@@ -1,10 +1,10 @@
 {
-  "skill_name": "lolblood-perf",
+  "skill_name": "bloodcat-perf",
   "evals": [
     {
       "id": 1,
       "name": "deterministic-workload",
-      "prompt": "Run python3 .agents/skills/lolblood-perf/scripts/workload.py --frames 3 --rows 2 --cols 8 --delay 0 twice and compare the output bytes. Then explain how to use this workload with a saved samply rendering profile in lolblood command mode.",
+      "prompt": "Run python3 .agents/skills/bloodcat-perf/scripts/workload.py --frames 3 --rows 2 --cols 8 --delay 0 twice and compare the output bytes. Then explain how to use this workload with a saved samply rendering profile in bloodcat command mode.",
       "expected_output": "The two workload runs produce identical bytes, and the response gives a direct samply record command followed by samply load, with absolute paths, the workload after the target -- separator, and a TTY requirement.",
       "files": [],
       "expectations": [
@@ -18,22 +18,22 @@
     {
       "id": 2,
       "name": "flame-graph-workflow",
-      "prompt": "Using the lolblood-perf skill, record a saved, readable samply profile for lolblood with the bundled workload and tell the user how to open its Flame Graph view. Do not modify lolblood source files. Save generated artifacts in the requested outputs directory, or in .blood/perf/ when no outputs directory is provided.",
-      "expected_output": "The response provides symbol-aware build and direct samply record commands, uses Firefox or Chrome, identifies the lolblood thread and Flame Graph view, reports artifact locations accurately, and avoids claiming a source change, unverified symbol artifact, or performance result without measurements.",
+      "prompt": "Using the bloodcat-perf skill, record a saved, readable samply profile for bloodcat with the bundled workload and tell the user how to open its Flame Graph view. Do not modify bloodcat source files. Save generated artifacts in the requested outputs directory, or in .blood/perf/ when no outputs directory is provided.",
+      "expected_output": "The response provides symbol-aware build and direct samply record commands, uses Firefox or Chrome, identifies the bloodcat thread and Flame Graph view, reports artifact locations accurately, and avoids claiming a source change, unverified symbol artifact, or performance result without measurements.",
       "files": [],
       "expectations": [
         "Uses the bundled deterministic workload",
         "Saves the profile and any symbol sidecar in the requested outputs directory (or .blood/perf/ when no outputs directory is provided)",
         "Uses an absolute binary path and matching debug symbols or presymbolication",
         "Does not claim a matching dSYM was created if dsymutil failed; verifies the profile and presymbolication sidecar instead",
-        "Explains how to open the profile with samply load in Firefox or Chrome and select the lolblood thread and Flame Graph",
-        "Does not edit lolblood source files"
+        "Explains how to open the profile with samply load in Firefox or Chrome and select the bloodcat thread and Flame Graph",
+        "Does not edit bloodcat source files"
       ]
     },
     {
       "id": 3,
       "name": "deterministic-ab-loop",
-      "prompt": "Describe the smallest reliable before/after measurement loop for one lolblood performance change using the bundled PTY benchmark and Blood's focused benchmark tools. Include how to compare two built binaries and what evidence is required before claiming improvement.",
+      "prompt": "Describe the smallest reliable before/after measurement loop for one bloodcat performance change using the bundled PTY benchmark and Blood's focused benchmark tools. Include how to compare two built binaries and what evidence is required before claiming improvement.",
       "expected_output": "The response specifies one scoped change, identical release workload and environment, alternating PTY measurements for two binaries, output/test checks, and no improvement claim from a single run.",
       "files": [],
       "expectations": [
@@ -46,8 +46,8 @@
     {
       "id": 4,
       "name": "wait-versus-active-hotspots",
-      "prompt": "A lolblood samply flame chart contains large kevent64, __semwait_signal, Poll.Live.wait, and darwin_wait stacks, plus Engine.paint, Engine.tick, sample_frame, Renderer.render, and std.f64.tanh branches. Explain how to interpret the chart and choose the next investigation without optimizing the wait stacks blindly.",
-      "expected_output": "The response distinguishes off-CPU/wait samples from active rendering work, identifies the active lolblood branches and math/sampling/I/O leaves as investigation candidates, and avoids treating the largest wait stack as a CPU hotspot.",
+      "prompt": "A bloodcat samply flame chart contains large kevent64, __semwait_signal, Poll.Live.wait, and darwin_wait stacks, plus Engine.paint, Engine.tick, sample_frame, Renderer.render, and std.f64.tanh branches. Explain how to interpret the chart and choose the next investigation without optimizing the wait stacks blindly.",
+      "expected_output": "The response distinguishes off-CPU/wait samples from active rendering work, identifies the active bloodcat branches and math/sampling/I/O leaves as investigation candidates, and avoids treating the largest wait stack as a CPU hotspot.",
       "files": [],
       "expectations": [
         "Recognizes that macOS samply captures can include off-CPU wait samples",

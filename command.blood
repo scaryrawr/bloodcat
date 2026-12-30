@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 pub fn command_blob(command: [str]) -> std.bytes.Bytes {
     let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
@@ -20,13 +20,13 @@ priv fn command_size(size: Size) -> pty.WinSize {
 
 priv fn restore_command_tty() needs { std.os.Libc, std.sys.Stdio } {
     if std.os.term_exit_finish_for(1, 1) != 0 {
-        std.sys.Stdio.eprintln("lolblood: could not restore terminal input")
+        std.sys.Stdio.eprintln("bloodcat: could not restore terminal input")
     }
 }
 
 priv fn close_command_poller(mut poller: std.sys.Poller) needs { std.sys.Poll, std.sys.Stdio } {
     std.sys.Poll.close(mut poller) catch {
-        std.sys.IoError { .. } => std.sys.Stdio.eprintln("lolblood: could not close the command poller"),
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("bloodcat: could not close the command poller"),
     }
 }
 
@@ -36,7 +36,7 @@ priv fn signal_command(mut child: pty.Pty, signal: pty.Signal) needs { pty.PtySy
             // Exiting between readiness and signaling is normal. Other
             // failures are worth reporting; final close still reaps it.
             if child.try_wait().is_none() {
-                std.sys.Stdio.eprintln("lolblood: could not signal the child")
+                std.sys.Stdio.eprintln("bloodcat: could not signal the child")
             }
         },
     }
@@ -64,7 +64,7 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { vt.Native, Input
     let wire: std.bytes.Bytes = command_blob(command)
     let checked: i32 = InputTty.command_check(wire.view_of())
     if checked != 0 {
-        std.sys.Stdio.eprintln("lolblood: could not launch ${command[0]}: executable not found or not permitted")
+        std.sys.Stdio.eprintln("bloodcat: could not launch ${command[0]}: executable not found or not permitted")
         return checked.to_u8()
     }
     // macOS can use the direct PTY path. Other targets retain the session-leader
@@ -75,21 +75,21 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { vt.Native, Input
         command[0].clone()
     } else {
         std.os.self_path() catch { std.os.Errno { .. } => {
-            std.sys.Stdio.eprintln("lolblood: could not find the session supervisor executable")
+            std.sys.Stdio.eprintln("bloodcat: could not find the session supervisor executable")
             return 126
         } }
     }
-    let args: Vec<str> = if direct { [] } else { ["--lolblood-pty-session"] }
+    let args: Vec<str> = if direct { [] } else { ["--bloodcat-pty-session"] }
     let first: u64 = if direct { 1 } else { 0 }
     for i in first..command.len() { args.push(command[i].clone()) }
     let spawn: pty.SpawnOptions = pty.SpawnOptions.new(command_size(size))
     spawn.env = .Overlay {
-        set: [("TERM", "xterm-256color"), ("TERM_PROGRAM", "lolblood"), ("COLORTERM", "truecolor")],
+        set: [("TERM", "xterm-256color"), ("TERM_PROGRAM", "bloodcat"), ("COLORTERM", "truecolor")],
         unset: ["KITTY_WINDOW_ID", "WEZTERM_PANE", "ITERM_SESSION_ID", "GHOSTTY_RESOURCES_DIR", "VTE_VERSION", "XTERM_VERSION", "TMUX", "TMUX_PANE"],
     }
     let child: pty.Pty = pty.Pty.spawn(executable, args, spawn) catch {
         std.sys.IoError { kind, .. } => {
-            std.sys.Stdio.eprintln("lolblood: could not launch ${command[0]}: ${kind}")
+            std.sys.Stdio.eprintln("bloodcat: could not launch ${command[0]}: ${kind}")
             return if kind is .NotFound { 127 } else { 126 }
         },
     }
@@ -128,7 +128,7 @@ pub fn run_command(command: [str], opts: Options) -> u8 needs { vt.Native, Input
     match result {
         .Ok(override) => override ?? child_exit_code(status),
         .Err(err) => {
-            std.sys.Stdio.eprintln("lolblood: command session failed: ${err.kind}")
+            std.sys.Stdio.eprintln("bloodcat: command session failed: ${err.kind}")
             1
         },
     }

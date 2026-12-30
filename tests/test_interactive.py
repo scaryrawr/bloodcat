@@ -25,7 +25,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = ROOT / "lolblood"
+BINARY = ROOT / "bloodcat"
 FRAME_END = b"\x1b[?2026l"
 RESIZE_CONTROL = re.compile(rb"\x1b\[\?2048(?:\$p|h|l)")
 MOUSE_CONTROL = re.compile(rb"\x1b\[\?(9|1000|1002|1003|1005|1006|1015|1016)(h|l)")
@@ -274,7 +274,7 @@ class PtyTests(unittest.TestCase):
     def setUp(self):
         if not BINARY.exists():
             self.fail("run blood build first")
-        self.directory = tempfile.TemporaryDirectory(prefix="lolblood-test-")
+        self.directory = tempfile.TemporaryDirectory(prefix="bloodcat-test-")
         self.addCleanup(self.directory.cleanup)
         self.cwd = Path(self.directory.name)
 
@@ -466,7 +466,7 @@ while b'done' not in os.read(0, 100):
 
     def test_producer_can_make_shared_terminal_nonblocking_after_startup(self):
         # Like Neovim/libuv, change flags on stdin (the same open file
-        # description as lolblood's stdout) only after lolblood is drawing.
+        # description as bloodcat's stdout) only after bloodcat is drawing.
         source = """
 import os, termios, tty
 mode = termios.tcgetattr(0)
@@ -519,7 +519,7 @@ os.write(1, b'Q')
         pipe = self.python(source)
         pipe.finish()
         self.assertEqual((self.cwd / "backend").read_bytes(),
-                          b"\x1bP>|lolblood(libghostty-vt 1.1.0)\x1b\\")
+                          b"\x1bP>|bloodcat(libghostty-vt 1.1.0)\x1b\\")
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS uses direct PTY spawning")
     def test_macos_command_mode_has_one_wrapper_process(self):
@@ -547,7 +547,7 @@ assert os.read(0, 1) == b'q'
                 if pid not in descendants and ppid in descendants:
                     descendants.add(pid)
                     changed = True
-        # The direct child is the hosted Python process. A second lolblood
+        # The direct child is the hosted Python process. A second bloodcat
         # supervisor would make this three processes rather than two.
         self.assertEqual(len(descendants), 2, descendants)
         pipe.type(b"q")
@@ -950,7 +950,7 @@ while True:
         self.assertEqual((self.cwd / "args").read_text(), repr(["two words", "--help", "", "$(not-a-shell)"]))
 
     def test_missing_command_does_not_change_terminal(self):
-        pipe = self.pipeline("lolblood-no-such-command-0987123")
+        pipe = self.pipeline("bloodcat-no-such-command-0987123")
         pipe.until(lambda: pipe.status is not None, "missing command did not fail")
         self.assertEqual(os.waitstatus_to_exitcode(pipe.status), 127)
         self.assertEqual(tty_configuration(termios.tcgetattr(pipe.fd)), tty_configuration(pipe.original))
@@ -976,7 +976,7 @@ while True:
 
 
 class NestedTmuxTests(PtyTests):
-    """Real outer tmux -> lolblood -> independent inner tmux -> application."""
+    """Real outer tmux -> bloodcat -> independent inner tmux -> application."""
 
     sees_frames = False
 

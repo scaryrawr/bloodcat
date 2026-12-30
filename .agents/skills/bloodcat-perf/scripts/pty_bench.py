@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run lolblood in a PTY and report repeatable end-to-end wall times."""
+"""Run bloodcat in a PTY and report repeatable end-to-end wall times."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def _drain_pty(
     """Drain buffered output without exceeding the benchmark deadline."""
     while select.select([fd], [], [], 0)[0]:
         if time.perf_counter() >= deadline:
-            raise TimeoutError(f"lolblood output drain exceeded {timeout:g}s")
+            raise TimeoutError(f"bloodcat output drain exceeded {timeout:g}s")
         if not read_ready():
             return
 
@@ -220,7 +220,7 @@ def run_once(
         while status is None:
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
-                raise TimeoutError(f"lolblood did not exit within {timeout:g}s")
+                raise TimeoutError(f"bloodcat did not exit within {timeout:g}s")
             wait = min(0.05, remaining)
             if pty_open:
                 ready, _, _ = select.select([fd], [], [], wait)
@@ -248,10 +248,10 @@ def run_once(
         # Validation failures must also pass through the cleanup in finally.
         exit_code = os.waitstatus_to_exitcode(status)
         if exit_code != 0:
-            raise RuntimeError(f"lolblood exited with status {exit_code}")
+            raise RuntimeError(f"bloodcat exited with status {exit_code}")
         if not saw_enter or last_alternate_enter is not False:
             raise RuntimeError(
-                "lolblood did not restore the alternate screen; "
+                "bloodcat did not restore the alternate screen; "
                 f"output_bytes={output_bytes}, enter={saw_enter}, "
                 f"restored={last_alternate_enter is False}"
             )
@@ -273,7 +273,7 @@ def run_once(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path, help="path to the lolblood executable")
+    parser.add_argument("binary", type=Path, help="path to the bloodcat executable")
     parser.add_argument("--frames", type=positive_int, default=200)
     parser.add_argument("--rows", type=positive_int, default=24)
     parser.add_argument("--cols", type=positive_int, default=80)

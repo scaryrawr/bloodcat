@@ -1,6 +1,6 @@
 # Terminal backend
 
-lolblood uses **libghostty-vt 1.1.0**, statically linked through `ghostty.c`.
+bloodcat uses **libghostty-vt 1.1.0**, statically linked through `ghostty.c`.
 `ghostty.blood` provides the local `vt` namespace; it is not Blood's `pkg/vt`.
 There is no second terminal emulator in the production dependency graph.
 
@@ -41,7 +41,7 @@ application <-> PTY <-> libghostty-vt
 - The C adapter owns all Ghostty handles. Blood's linear `Terminal` and `Engine`
   require explicit disposal, including early-return and failure paths.
 - A frame crosses the FFI in one cell-array copy. Palette-indexed colors are
-  resolved through Ghostty's active palette. Unset colors retain lolblood's
+  resolved through Ghostty's active palette. Unset colors retain bloodcat's
   default-color sentinel. Concealed characters become spaces. Underline style/color
   and hyperlink identity are retained in samples and diff targets. Links close
   before cursor movement, on unlinked cells, and at each frame boundary.
@@ -52,9 +52,9 @@ application <-> PTY <-> libghostty-vt
   operations are not blindly forwarded.
 - Queued native effects are bounded to 4 MiB; captured OSC payloads to 1 MiB.
   Adapter/API errors fail checks rather than silently returning corrupt frames.
-- Queries identify the wrapper as `lolblood(libghostty-vt 1.1.0)` and its
+- Queries identify the wrapper as `bloodcat(libghostty-vt 1.1.0)` and its
   terminfo name as `xterm-256color`, not as the Ghostty GUI. The existing
-  PTY/input-mode relays and host cleanup remain lolblood's responsibility.
+  PTY/input-mode relays and host cleanup remain bloodcat's responsibility.
 - Image storage and external image-file/shared-memory access are disabled:
   the current liquid renderer does not draw graphics-protocol images.
 
@@ -71,7 +71,7 @@ an explicit frontend allowlist rather than Ghostty's whole terminfo table. Win32
 input, visibility reports, and unimplemented color-scheme subscriptions are reported
 unknown. Delayed startup replies are discarded as replies, never replayed as shell
 commands; pasted lookalikes remain data. Keys typed during discovery are preserved.
-The child receives TERM=xterm-256color, TERM_PROGRAM=lolblood, and truecolor support;
+The child receives TERM=xterm-256color, TERM_PROGRAM=bloodcat, and truecolor support;
 outer-terminal-specific and tmux identity hints are removed from its environment.
 
 Cursor shape/blink and color are published from virtual state. Host cursor
@@ -111,7 +111,7 @@ than stealing the shell's terminal. Shell-managed jobs inside fish remain fish's
 responsibility. Stop notifications are observed without stealing child exit status
 from pkg/pty. Uncatchable SIGSTOP/SIGKILL cannot provide pre-stop cleanup.
 
-On macOS, command mode spawns the actual command directly, leaving one lolblood
+On macOS, command mode spawns the actual command directly, leaving one bloodcat
 wrapper process. On other targets, a small session-leader supervisor runs the
 actual command in a separate foreground process group, with a pipe gate preventing
 reads before foreground ownership is assigned. This keeps the command group
@@ -127,11 +127,11 @@ or a rendering pause do not turn those durations into a long frame-counted wait.
 ## Remaining limitations
 
 The renderer still requires a truecolor host. A host may ignore visual extensions
-such as OSC 8 or curly underlines; lolblood does not turn them into GUI rendering.
+such as OSC 8 or curly underlines; bloodcat does not turn them into GUI rendering.
 Images, font/glyph protocols, and platform-specific window manipulation remain
 unsupported. Hyperlink storage is bounded to 4,096 distinct URIs / 1 MiB per session
 and individual URIs to 8 KiB. Native host scrollback is not used: history belongs
-to lolblood's review view. Selection-copy payloads are capped at 1 MiB.
+to bloodcat's review view. Selection-copy payloads are capped at 1 MiB.
 
 ## Integration coverage
 
@@ -141,10 +141,10 @@ to lolblood's review view. Selection-copy payloads are capped at 1 MiB.
   and scrolling, and resize handling; Vim regressions remain covered too.
 - fish: a no-config interactive shell, Unicode input, a real pipeline, an external
   command, and live PTY resizing. Configuration/data stay in a temporary directory.
-- Nested tmux: **outer tmux -> lolblood -> independent inner tmux -> Neovim/fish**.
+- Nested tmux: **outer tmux -> bloodcat -> independent inner tmux -> Neovim/fish**.
   Both servers use unique socket names and a temporary configuration. Tests inspect
   the outer tmux's rendered pane as well as application-side files; they do not
-  expect lolblood's synchronized-update markers to survive tmux's renderer.
+  expect bloodcat's synchronized-update markers to survive tmux's renderer.
 - Terminal identity, clipboard round trips, mode restoration, child exit/signals,
   large-paste/backpressure handling, and bounded shutdown after a rendering pause.
 - Legacy hosts that cannot supply advanced keyboard/mouse encodings, cursor and

@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// User-facing liquid tuning multipliers. The defaults reproduce the original
 /// pool; the bounds keep the explicit wave update well behaved.

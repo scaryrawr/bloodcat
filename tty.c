@@ -13,7 +13,7 @@
 #include <sys/stat.h>
 
 /* Inspect without changing modes: Vim may already own the raw terminal. */
-int lolblood_tty_needs_raw(int fd)
+int bloodcat_tty_needs_raw(int fd)
 {
     struct termios mode;
     int result;
@@ -35,7 +35,7 @@ static void request_stop(int signal_number) {
     stop_requested = 1;
 }
 
-int lolblood_tty_job_begin(void) {
+int bloodcat_tty_job_begin(void) {
     struct sigaction action = {0};
     action.sa_handler = request_stop;
     sigemptyset(&action.sa_mask);
@@ -45,12 +45,12 @@ int lolblood_tty_job_begin(void) {
     return 0;
 }
 
-void lolblood_tty_job_finish(void) {
+void bloodcat_tty_job_finish(void) {
     if (watching_jobs) sigaction(SIGTSTP, &original_tstp, NULL);
     watching_jobs = false;
 }
 
-int lolblood_tty_job_pending(uint32_t child) {
+int bloodcat_tty_job_pending(uint32_t child) {
     if (stop_requested) return 1;
     if (child <= 1) return 0;
     siginfo_t info = {0};
@@ -59,7 +59,7 @@ int lolblood_tty_job_pending(uint32_t child) {
 }
 
 /* Called only after the screen, protocols, and termios have been restored. */
-int lolblood_tty_job_pause(uint32_t child, int master) {
+int bloodcat_tty_job_pause(uint32_t child, int master) {
     stop_requested = 0;
     pid_t foreground = tcgetpgrp(master);
     siginfo_t info = {0};
@@ -121,7 +121,7 @@ static char *executable_path(const char *program, int *error) {
     }
 }
 
-int lolblood_tty_command_check(const uint8_t *bytes, size_t n) {
+int bloodcat_tty_command_check(const uint8_t *bytes, size_t n) {
     if (!n || !memchr(bytes, 0, n)) return 127;
     int error;
     char *path = executable_path((const char *)bytes, &error);
@@ -129,7 +129,7 @@ int lolblood_tty_command_check(const uint8_t *bytes, size_t n) {
     return path ? 0 : (error == ENOENT || error == ENOTDIR ? 127 : 126);
 }
 
-int lolblood_tty_session(const uint8_t *bytes, size_t n) {
+int bloodcat_tty_session(const uint8_t *bytes, size_t n) {
     if (!n || bytes[n - 1] != 0) return 126;
     size_t count = 0;
     for (size_t i = 0; i < n; i++) if (!bytes[i]) count++;

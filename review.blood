@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// Ctrl-Space [ enters review. A doubled prefix sends one literal Ctrl-Space.
 /// Framing comes from the input decoder, so pasted shortcut lookalikes are data.

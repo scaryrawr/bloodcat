@@ -172,7 +172,7 @@ static void bell(GhosttyTerminal terminal, void *userdata) {
 static GhosttyString xtversion(GhosttyTerminal terminal, void *userdata) {
     (void)terminal;
     (void)userdata;
-    static const char name[] = "lolblood(libghostty-vt " GHOSTTY_VT_VERSION ")";
+    static const char name[] = "bloodcat(libghostty-vt " GHOSTTY_VT_VERSION ")";
     return (GhosttyString){.ptr = (const uint8_t *)name, .len = sizeof(name) - 1};
 }
 
@@ -194,7 +194,7 @@ static bool mode(LbTerminal *t, uint16_t number, bool ansi) {
     return m.value;
 }
 
-void lolblood_vt_free(uint64_t handle) {
+void bloodcat_vt_free(uint64_t handle) {
     LbTerminal *t = term(handle);
     if (!t) return;
     ghostty_osc_free(t->osc_parser);
@@ -209,7 +209,7 @@ void lolblood_vt_free(uint64_t handle) {
     free(t);
 }
 
-uint64_t lolblood_vt_new(uint32_t rows, uint32_t cols) {
+uint64_t bloodcat_vt_new(uint32_t rows, uint32_t cols) {
     if (!rows || !cols || rows > 1024 || cols > 1024) return 0;
     LbTerminal *t = calloc(1, sizeof(*t));
     if (!t) return 0;
@@ -241,7 +241,7 @@ uint64_t lolblood_vt_new(uint32_t rows, uint32_t cols) {
     check(t, ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, NULL));
     check(t, ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, NULL));
     check(t, ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, NULL));
-    /* Match lolblood's existing base palette; OSC overrides are resolved below. */
+    /* Match bloodcat's existing base palette; OSC overrides are resolved below. */
     static const uint32_t base[16] = {
         0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5,
         0x7f7f7f, 0xff0000, 0x00ff00, 0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff,
@@ -264,11 +264,11 @@ uint64_t lolblood_vt_new(uint32_t rows, uint32_t cols) {
     if (t->failed) goto fail;
     return (uint64_t)(uintptr_t)t;
 fail:
-    lolblood_vt_free((uint64_t)(uintptr_t)t);
+    bloodcat_vt_free((uint64_t)(uintptr_t)t);
     return 0;
 }
 
-void lolblood_vt_write(uint64_t handle, const uint8_t *bytes, size_t n) {
+void bloodcat_vt_write(uint64_t handle, const uint8_t *bytes, size_t n) {
     LbTerminal *t = term(handle);
     const uint32_t boundaries = GHOSTTY_TERMINAL_BOUNDARY_OSC_START | GHOSTTY_TERMINAL_BOUNDARY_OSC_END;
     size_t at = 0;
@@ -306,10 +306,10 @@ void lolblood_vt_write(uint64_t handle, const uint8_t *bytes, size_t n) {
     t->dirty = true;
 }
 
-int32_t lolblood_vt_failed(uint64_t handle) { return term(handle)->failed; }
-void lolblood_vt_profile(uint64_t handle, uint64_t mask) { term(handle)->profile = mask; }
+int32_t bloodcat_vt_failed(uint64_t handle) { return term(handle)->failed; }
+void bloodcat_vt_profile(uint64_t handle, uint64_t mask) { term(handle)->profile = mask; }
 
-void lolblood_vt_inherit_cursor(uint64_t handle, uint32_t shape, uint32_t color) {
+void bloodcat_vt_inherit_cursor(uint64_t handle, uint32_t shape, uint32_t color) {
     LbTerminal *t = term(handle);
     if (shape >= 1 && shape <= 6) {
         GhosttyCursorStyle style = shape <= 2 ? GHOSTTY_CURSOR_STYLE_BLOCK :
@@ -325,7 +325,7 @@ void lolblood_vt_inherit_cursor(uint64_t handle, uint32_t shape, uint32_t color)
     t->dirty = true;
 }
 
-uint64_t lolblood_vt_modes(uint64_t handle) {
+uint64_t bloodcat_vt_modes(uint64_t handle) {
     LbTerminal *t = term(handle);
     uint64_t bits = 0;
     const uint16_t dec[] = {9, 1000, 1002, 1003, 1005, 1006, 1015, 1016, 1, 66, 1004, 2004, 2026, 2048};
@@ -347,7 +347,7 @@ uint64_t lolblood_vt_modes(uint64_t handle) {
 
 static void snapshot(LbTerminal *t);
 
-uint64_t lolblood_vt_cursor(uint64_t handle) {
+uint64_t bloodcat_vt_cursor(uint64_t handle) {
     LbTerminal *t = term(handle);
     uint16_t x = 0, y = 0;
     bool visible = false;
@@ -363,7 +363,7 @@ uint64_t lolblood_vt_cursor(uint64_t handle) {
     return x | ((uint64_t)y << 16) | ((uint64_t)visible << 32) | ((uint64_t)shape << 33);
 }
 
-uint32_t lolblood_vt_cursor_color(uint64_t handle) {
+uint32_t bloodcat_vt_cursor_color(uint64_t handle) {
     LbTerminal *t = term(handle);
     GhosttyColorRgb color;
     GhosttyResult r = ghostty_terminal_get(t->terminal, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR, &color);
@@ -394,7 +394,7 @@ static uint32_t hyperlink(LbTerminal *t, uint32_t row, uint32_t col) {
     return (uint32_t)t->link_count;
 }
 
-size_t lolblood_vt_link(uint64_t handle, uint32_t id, uint8_t *out, size_t cap) {
+size_t bloodcat_vt_link(uint64_t handle, uint32_t id, uint8_t *out, size_t cap) {
     LbTerminal *t = term(handle);
     if (!id || id > t->link_count) return 0;
     size_t n = strlen(t->links[id - 1]);
@@ -455,14 +455,14 @@ static void snapshot(LbTerminal *t) {
     t->dirty = false;
 }
 
-void lolblood_vt_cells(uint64_t handle, LbCell *out, size_t n) {
+void bloodcat_vt_cells(uint64_t handle, LbCell *out, size_t n) {
     LbTerminal *t = term(handle);
     snapshot(t);
     if (n != (size_t)t->row_count * t->col_count || t->failed) { t->failed = true; return; }
     memcpy(out, t->frame, n * sizeof(*out));
 }
 
-LbCell lolblood_vt_cell(uint64_t handle, uint32_t row, uint32_t col) {
+LbCell bloodcat_vt_cell(uint64_t handle, uint32_t row, uint32_t col) {
     LbTerminal *t = term(handle);
     snapshot(t);
     if (row >= t->row_count || col >= t->col_count || t->failed)
@@ -470,7 +470,7 @@ LbCell lolblood_vt_cell(uint64_t handle, uint32_t row, uint32_t col) {
     return t->frame[(size_t)row * t->col_count + col];
 }
 
-size_t lolblood_vt_grapheme(uint64_t handle, uint32_t row, uint32_t col, uint32_t *out, size_t cap) {
+size_t bloodcat_vt_grapheme(uint64_t handle, uint32_t row, uint32_t col, uint32_t *out, size_t cap) {
     LbTerminal *t = term(handle);
     GhosttyGridRef ref = {0};
     GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value.coordinate = {.x = col, .y = row}};
@@ -481,15 +481,15 @@ size_t lolblood_vt_grapheme(uint64_t handle, uint32_t row, uint32_t col, uint32_
     return count;
 }
 
-size_t lolblood_vt_events_len(uint64_t handle) { return term(handle)->events_len; }
-void lolblood_vt_events(uint64_t handle, uint8_t *out, size_t n) {
+size_t bloodcat_vt_events_len(uint64_t handle) { return term(handle)->events_len; }
+void bloodcat_vt_events(uint64_t handle, uint8_t *out, size_t n) {
     LbTerminal *t = term(handle);
     if (n != t->events_len) { t->failed = true; return; }
     if (n) memcpy(out, t->events, n);
     t->events_len = 0;
 }
 
-void lolblood_vt_resize(uint64_t handle, uint32_t rows, uint32_t cols) {
+void bloodcat_vt_resize(uint64_t handle, uint32_t rows, uint32_t cols) {
     LbTerminal *t = term(handle);
     if (!rows || !cols || rows > 1024 || cols > 1024) { t->failed = true; return; }
     LbCell *p = realloc(t->frame, (size_t)rows * cols * sizeof(*p));
@@ -502,21 +502,21 @@ void lolblood_vt_resize(uint64_t handle, uint32_t rows, uint32_t cols) {
     t->dirty = true;
 }
 
-void lolblood_vt_history(uint64_t handle, uint64_t bytes, uint64_t lines) {
+void bloodcat_vt_history(uint64_t handle, uint64_t bytes, uint64_t lines) {
     LbTerminal *t = term(handle);
     size_t max_bytes = bytes, max_lines = lines;
     check(t, ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &max_bytes));
     check(t, ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &max_lines));
 }
 
-uint64_t lolblood_vt_scroll_offset(uint64_t handle) {
+uint64_t bloodcat_vt_scroll_offset(uint64_t handle) {
     LbTerminal *t = term(handle);
     GhosttyTerminalScrollbar bar = {0};
     check(t, ghostty_terminal_get(t->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar));
     return bar.total > bar.offset + bar.len ? bar.total - bar.offset - bar.len : 0;
 }
 
-void lolblood_vt_scroll(uint64_t handle, uint32_t kind, int64_t delta) {
+void bloodcat_vt_scroll(uint64_t handle, uint32_t kind, int64_t delta) {
     LbTerminal *t = term(handle);
     GhosttyTerminalScrollViewport scroll = {0};
     switch (kind) {
@@ -530,7 +530,7 @@ void lolblood_vt_scroll(uint64_t handle, uint32_t kind, int64_t delta) {
     t->dirty = true;
 }
 
-void lolblood_vt_select(uint64_t handle, uint32_t row1, uint32_t col1, uint32_t row2, uint32_t col2) {
+void bloodcat_vt_select(uint64_t handle, uint32_t row1, uint32_t col1, uint32_t row2, uint32_t col2) {
     LbTerminal *t = term(handle);
     if (row1 >= t->row_count || row2 >= t->row_count || col1 >= t->col_count || col2 >= t->col_count) return;
     GhosttySelection selection = {0};
@@ -542,13 +542,13 @@ void lolblood_vt_select(uint64_t handle, uint32_t row1, uint32_t col1, uint32_t 
     t->dirty = true;
 }
 
-void lolblood_vt_clear_selection(uint64_t handle) {
+void bloodcat_vt_clear_selection(uint64_t handle) {
     LbTerminal *t = term(handle);
     check(t, ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, NULL));
     t->dirty = true;
 }
 
-size_t lolblood_vt_copy(uint64_t handle, uint8_t *out, size_t cap) {
+size_t bloodcat_vt_copy(uint64_t handle, uint8_t *out, size_t cap) {
     LbTerminal *t = term(handle);
     GhosttySelection selection = {0};
     GhosttyResult r = ghostty_terminal_get(t->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection);

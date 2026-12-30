@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// Host-side effects that cannot be reproduced by painting emulator cells.
 /// Only parsed events are relayed; palette and screen operations stay local.

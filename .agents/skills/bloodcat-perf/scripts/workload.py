@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit a deterministic ANSI workload for lolblood profiling."""
+"""Emit a deterministic ANSI workload for bloodcat profiling."""
 
 from __future__ import annotations
 

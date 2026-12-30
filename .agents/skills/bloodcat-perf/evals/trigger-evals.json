@@ -1,0 +1,26 @@
+[
+  {
+    "query": "Profile bloodcat with samply and show me a flame graph",
+    "should_trigger": true
+  },
+  {
+    "query": "Use Blood allocation profiles and benchmarks to optimize bloodcat deterministically",
+    "should_trigger": true
+  },
+  {
+    "query": "Safari cannot import my samply profile; how do I view a symbolicated bloodcat flame graph?",
+    "should_trigger": true
+  },
+  {
+    "query": "Why does my bloodcat flame chart show kevent64 and __semwait_signal instead of active rendering?",
+    "should_trigger": true
+  },
+  {
+    "query": "Help me optimize the CPU usage of a Python web server",
+    "should_trigger": false
+  },
+  {
+    "query": "Explain Blood language syntax and ownership rules",
+    "should_trigger": false
+  }
+]

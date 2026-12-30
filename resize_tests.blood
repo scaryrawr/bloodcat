@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "resize capability probes reach the real terminal without pretending to answer them" {
     provide { vt.Native } {

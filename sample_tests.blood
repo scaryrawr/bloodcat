@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 priv fn feed(mut t: vt.Terminal, s: str) needs { vt.Native } {
     t.feed(std.bytes.of_str(s))

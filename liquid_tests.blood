@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 priv fn total_height(l: Liquid) -> f64 {
     let s: f64 = 0.0

@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "command modes can resume after reset and close restores active modes" {
     let relay: CommandModes = CommandModes.new()

@@ -9,7 +9,7 @@ import unittest
 from test_interactive import Pipeline, FRAME_END
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = ROOT / "lolblood"
+BINARY = ROOT / "bloodcat"
 
 
 class ThemeTests(unittest.TestCase):

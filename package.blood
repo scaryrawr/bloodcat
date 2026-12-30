@@ -1,9 +1,9 @@
 Package {
-    name: "lolblood"
+    name: "bloodcat"
     version: "0.1.0"
-    entry: "lolblood.main"
+    entry: "bloodcat.main"
     ffi: Ffi {
-        symbols: ["lolblood_tty_*", "lolblood_vt_*"]
+        symbols: ["bloodcat_tty_*", "bloodcat_vt_*"]
         common: Link {
             c_sources: ["tty.c", "ghostty.c"]
             include_dirs: ["vendor/ghostty/include"]

@@ -1,4 +1,4 @@
-"""Regression tests for the bundled lolblood PTY benchmark helper."""
+"""Regression tests for the bundled bloodcat PTY benchmark helper."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
-    "lolblood_pty_bench",
-    ROOT / ".agents/skills/lolblood-perf/scripts/pty_bench.py",
+    "bloodcat_pty_bench",
+    ROOT / ".agents/skills/bloodcat-perf/scripts/pty_bench.py",
 )
 assert SPEC is not None and SPEC.loader is not None
 pty_bench = importlib.util.module_from_spec(SPEC)
@@ -25,7 +25,7 @@ WORKLOAD = Path(__file__)
 
 
 def make_binary(root: Path, body: str) -> Path:
-    binary = root / "fake-lolblood"
+    binary = root / "fake-bloodcat"
     binary.write_text("#!/usr/bin/env python3\n" + body)
     binary.chmod(0o755)
     return binary

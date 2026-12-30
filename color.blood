@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 /// Sentinel packed color marking "terminal default" (foreground or background).
 pub const DEFAULT_COLOR: u32 = 0xFFFFFFFF

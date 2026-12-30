@@ -41,7 +41,7 @@ for t in range(90):
 
 def capture(theme):
     command = (f"{shlex.quote(sys.executable)} -u -c {shlex.quote(PRODUCER)} | "
-               f"{shlex.quote(str(gifs.LOLBLOOD))} --theme {shlex.quote(theme)} --drips 2")
+               f"{shlex.quote(str(gifs.BLOODCAT))} --theme {shlex.quote(theme)} --drips 2")
     pipe = Pipeline(command, DOCS.parent)
     try:
         pipe.until(lambda: pipe.output.count(FRAME_END) >= 65,

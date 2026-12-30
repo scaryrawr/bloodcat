@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "host discovery is conservative and preserves split keys and pasted lookalikes" {
     let p: HostProbe = HostProbe {}

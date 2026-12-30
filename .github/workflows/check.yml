@@ -43,9 +43,9 @@ jobs:
       - name: Build the binary and run it
         run: |
           blood build
-          ./lolblood --version
+          ./bloodcat --version
           # stdout is not a terminal here, so the stream must come out untouched
-          test "$(printf 'hello\nworld\n' | ./lolblood)" = "$(printf 'hello\nworld\n')"
+          test "$(printf 'hello\nworld\n' | ./bloodcat)" = "$(printf 'hello\nworld\n')"
       - name: Install applications for interactive regressions (Linux)
         if: runner.os == 'Linux'
         run: |

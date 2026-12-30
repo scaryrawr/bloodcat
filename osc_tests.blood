@@ -1,4 +1,4 @@
-namespace lolblood
+namespace bloodcat
 
 test "hosted titles reach the host before a frame and restore once on abort" {
     provide { vt.Native } {
