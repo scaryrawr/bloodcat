@@ -1,11 +1,35 @@
 namespace lolblood
 
+test "mouse relay can resume after reset and close disables active reporting" {
+    let relay: MouseRelay = MouseRelay.new()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    {
+        errdefer MouseRelay.close(move relay, mut out)
+        let modes: vt.Modes = vt.Modes.default()
+        modes.set_mouse_tracking_bit(1002, true)
+        modes.set_mouse_encoding_bit(1006, true)
+        relay.sync(modes, true, mut out)
+        out.clear()
+        relay.reset(mut out)
+        assert out.to_str()? == "\x1b[?1002l\x1b[?1006l"
+        out.clear()
+        relay.reset(mut out)
+        assert out.is_empty()
+        relay.sync(modes, true, mut out)
+        assert out.to_str()? == "\x1b[?1002h\x1b[?1006h"
+        out.clear()
+    }
+    MouseRelay.close(move relay, mut out)
+    assert out.to_str()? == "\x1b[?1002l\x1b[?1006l"
+}
+
 test "mouse tracking and encoding modes reach the real terminal without repeated writes" {
     provide { vt.Native } {
     let term: vt.Terminal = vt.Terminal.new(6, 20)
     defer vt.Terminal.close(move term)
     let relay: MouseRelay = MouseRelay.new()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    defer MouseRelay.close(move relay, mut out)
     let enable: [u64; 8] = [9, 1000, 1002, 1003, 1005, 1006, 1015, 1016]
     for mode in enable {
         term.feed_str("\x1b[?${mode}h")
@@ -31,6 +55,7 @@ test "split mouse controls are parsed but controls inside terminal strings are n
     defer vt.Terminal.close(move term)
     let relay: MouseRelay = MouseRelay.new()
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    defer MouseRelay.close(move relay, mut out)
     for byte in std.bytes.of_str("\x1b[?1002;1006h") {
         term.feed([byte])
         relay.sync(term.modes(), true, mut out)
@@ -95,7 +120,7 @@ test "inactive streams do not enable mouse reporting" {
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     term.feed_str("\x1b[?1002;1006h")
     relay.sync(term.modes(), false, mut out)
-    relay.close(mut out)
+    MouseRelay.close(move relay, mut out)
     assert out.is_empty()
     }
 }

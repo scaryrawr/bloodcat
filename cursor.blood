@@ -1,7 +1,7 @@
 namespace lolblood
 
 /// Publish virtual cursor styling without leaking it back into the parent shell.
-pub struct CursorRelay {
+pub linear struct CursorRelay {
     pub original_shape: u8 = 0,
     pub original_color: u32 = DEFAULT_COLOR,
     pub allow_shape: bool = true,
@@ -37,7 +37,8 @@ pub fn CursorRelay.sync(mut r: CursorRelay, cursor: vt.Cursor, mut out: std.byte
     }
 }
 
-pub fn CursorRelay.close(mut r: CursorRelay, mut out: std.bytes.Bytes) {
+/// Queue restoration while keeping the relay available for another session.
+pub fn CursorRelay.reset(mut r: CursorRelay, mut out: std.bytes.Bytes) {
     if r.shape.is_some() {
         out.push_str("\x1b[${r.original_shape} q")
         r.shape = .None
@@ -46,4 +47,10 @@ pub fn CursorRelay.close(mut r: CursorRelay, mut out: std.bytes.Bytes) {
         cursor_color(r.original_color, mut out)
         r.color = .None
     }
+}
+
+/// Queue final restoration and consume the relay; the caller flushes `out`.
+pub fn CursorRelay.close(move r: CursorRelay, mut out: std.bytes.Bytes) {
+    r.reset(mut out)
+    let CursorRelay { .. } = move r
 }

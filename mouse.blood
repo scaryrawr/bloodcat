@@ -2,7 +2,7 @@ namespace lolblood
 
 /// Input still goes directly to the producer's tty stdin. Mirror its parsed
 /// mouse modes on the real terminal so reports use the encoding it expects.
-pub struct MouseRelay {
+pub linear struct MouseRelay {
     priv modes: vt.Modes,
 }
 
@@ -30,6 +30,13 @@ pub fn MouseRelay.sync(mut r: MouseRelay, modes: vt.Modes, active: bool, mut out
     r.modes = next
 }
 
-pub fn MouseRelay.close(mut r: MouseRelay, mut out: std.bytes.Bytes) {
+/// Queue restoration while keeping the relay available for another session.
+pub fn MouseRelay.reset(mut r: MouseRelay, mut out: std.bytes.Bytes) {
     r.sync(vt.Modes.default(), false, mut out)
+}
+
+/// Queue final restoration and consume the relay; the caller flushes `out`.
+pub fn MouseRelay.close(move r: MouseRelay, mut out: std.bytes.Bytes) {
+    r.reset(mut out)
+    let MouseRelay { .. } = move r
 }

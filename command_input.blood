@@ -2,7 +2,7 @@ namespace lolblood
 
 /// Mirror the input protocols requested by the PTY child. We observe input,
 /// never re-encode it, so the real terminal must emit what the child expects.
-pub struct CommandModes {
+pub linear struct CommandModes {
     priv modes: vt.Modes,
     priv kitty: u8,
 }
@@ -44,8 +44,15 @@ pub fn CommandModes.sync(mut r: CommandModes, modes: vt.Modes, flags: vt.KittyFl
     r.modes = next
 }
 
-pub fn CommandModes.close(mut r: CommandModes, mut out: std.bytes.Bytes) {
+/// Queue restoration while keeping the relay available for another session.
+pub fn CommandModes.reset(mut r: CommandModes, mut out: std.bytes.Bytes) {
     r.sync(vt.Modes.default(), vt.KittyFlags.empty(), false, mut out)
+}
+
+/// Queue final restoration and consume the relay; the caller flushes `out`.
+pub fn CommandModes.close(move r: CommandModes, mut out: std.bytes.Bytes) {
+    r.reset(mut out)
+    let CommandModes { .. } = move r
 }
 
 @derive(Copy)

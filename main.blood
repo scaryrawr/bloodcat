@@ -270,7 +270,7 @@ priv fn run(opts: Options) -> u8 needs { vt.Native, std.sys.Stdio, std.sys.Env, 
     let watcher: std.sys.SignalWatcher = std.sys.Signals.open(watched)?
     defer close_watcher(move watcher)
     let keyboard: Keyboard = Keyboard.new()
-    defer keyboard.restore()
+    defer Keyboard.close(move keyboard)
     let events: Vec<std.sys.PollEvent> = Vec.with_capacity(8)
     let inp: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65536)
     let frame_ns: u64 = 1000000000 / opts.fps

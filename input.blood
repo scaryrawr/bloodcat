@@ -15,13 +15,18 @@ pub extern service InputTty {
 /// The producer still reads keys directly from the controlling terminal.
 /// Some programs (Neovim with piped stdout) leave it canonical and echoing;
 /// only supply raw mode for those, never save and later restore Vim's raw mode.
-pub struct Keyboard {
+pub linear struct Keyboard {
     priv attempted: bool,
     priv owned: bool,
 }
 
 pub fn Keyboard.new() -> Keyboard {
     Keyboard { attempted: false, owned: false }
+}
+
+pub fn Keyboard.close(move k: Keyboard) needs { std.os.Libc, std.sys.Stdio } {
+    k.restore()
+    let Keyboard { .. } = move k
 }
 
 pub fn Keyboard.restore(mut k: Keyboard) needs { std.os.Libc, std.sys.Stdio } {

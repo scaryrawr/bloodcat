@@ -39,14 +39,34 @@ test "legacy host cannot inherit advanced keyboard or mouse promises from Ghostt
 test "cursor styling is restored exactly once" {
     let r: CursorRelay = CursorRelay { original_shape: 4, original_color: 0x112233 }
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    defer CursorRelay.close(move r, mut out)
     r.sync(vt.Cursor { row: 1, col: 2, visible: true, shape: 6, color: 0xABCDEF }, mut out)
     assert out.to_str()? == "\x1b[6 q\x1b]12;rgb:ab/cd/ef\x1b\\"
     out.clear()
-    r.close(mut out)
+    r.reset(mut out)
     assert out.to_str()? == "\x1b[4 q\x1b]12;rgb:11/22/33\x1b\\"
     out.clear()
-    r.close(mut out)
+    r.reset(mut out)
     assert out.is_empty()
+}
+
+test "cursor relay can resume after reset and close restores active styling" {
+    let r: CursorRelay = CursorRelay { original_shape: 4, original_color: 0x112233 }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    {
+        errdefer CursorRelay.close(move r, mut out)
+        let cursor: vt.Cursor = vt.Cursor { row: 1, col: 2, visible: true, shape: 6, color: 0xABCDEF }
+        r.sync(cursor, mut out)
+        out.clear()
+        r.reset(mut out)
+        assert out.to_str()? == "\x1b[4 q\x1b]12;rgb:11/22/33\x1b\\"
+        out.clear()
+        r.sync(cursor, mut out)
+        assert out.to_str()? == "\x1b[6 q\x1b]12;rgb:ab/cd/ef\x1b\\"
+        out.clear()
+    }
+    CursorRelay.close(move r, mut out)
+    assert out.to_str()? == "\x1b[4 q\x1b]12;rgb:11/22/33\x1b\\"
 }
 
 test "cursor query replies are never replayed as shell input" {

@@ -1,5 +1,29 @@
 namespace lolblood
 
+test "command modes can resume after reset and close restores active modes" {
+    let relay: CommandModes = CommandModes.new()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    {
+        errdefer CommandModes.close(move relay, mut out)
+        let modes: vt.Modes = vt.Modes.default()
+        modes.app_cursor = true
+        modes.bracketed_paste = true
+        relay.sync(modes, vt.KittyFlags.empty(), true, mut out)
+        assert out.to_str()? == "\x1b[?1h\x1b[?2004h"
+        out.clear()
+        relay.reset(mut out)
+        assert out.to_str()? == "\x1b[?1l\x1b[?2004l"
+        out.clear()
+        relay.reset(mut out)
+        assert out.is_empty()
+        relay.sync(modes, vt.KittyFlags.empty(), true, mut out)
+        assert out.to_str()? == "\x1b[?1h\x1b[?2004h"
+        out.clear()
+    }
+    CommandModes.close(move relay, mut out)
+    assert out.to_str()? == "\x1b[?1l\x1b[?2004l"
+}
+
 test "a delayed paste stays byte exact until its split terminator" {
     let l: Liquid = Liquid.with_tuning(20, 60, 1.0, 1.0, 0.0)
     let w: MouseWake = MouseWake.new()
