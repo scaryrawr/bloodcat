@@ -1,12 +1,12 @@
 """CLI and real-terminal smoke tests for the color models (blood build first)."""
-from pathlib import Path
+import re
 import shlex
 import shutil
-import re
 import subprocess
 import unittest
+from pathlib import Path
 
-from test_interactive import Pipeline, FRAME_END
+from test_interactive import FRAME_END, Pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "bloodcat"
@@ -25,11 +25,11 @@ class ThemeTests(unittest.TestCase):
                 args += ["--", vi, "-u", "NONE", "-i", "NONE", "-n", "-N"]
                 pipe = Pipeline(shlex.join(args), ROOT, size=(12, 60))
                 try:
-                    pipe.until(lambda: FRAME_END in pipe.output, "vi did not render")
+                    pipe.until(lambda pipe=pipe: FRAME_END in pipe.output, "vi did not render")
                     start = len(pipe.output)
                     pipe.type(b"iSingle hue, same liquid ripples.\rReadable text while the background moves.")
-                    colors = lambda: set(re.findall(rb"48;2;(\d+);(\d+);(\d+)", pipe.output[start:]))
-                    pipe.until(lambda: len(colors()) > 8, "vi background did not animate")
+                    colors = lambda pipe=pipe, start=start: set(re.findall(rb"48;2;(\d+);(\d+);(\d+)", pipe.output[start:]))
+                    pipe.until(lambda colors=colors: len(colors()) > 8, "vi background did not animate")
                     print(f"vi theme={theme or 'blood'}: {len(colors())} animated background colors after typing")
                     pipe.type(b"\x1b:q!\r")
                     pipe.finish()
@@ -37,7 +37,7 @@ class ThemeTests(unittest.TestCase):
                     pipe.close()
 
     def test_help_lists_models_and_invalid_colors_fail(self):
-        help_result = subprocess.run([BINARY, "--help"], capture_output=True)
+        help_result = subprocess.run([BINARY, "--help"], capture_output=True, check=False)
         self.assertEqual(help_result.returncode, 0)
         self.assertIn(b"--theme", help_result.stdout)
         self.assertIn(b"color name", help_result.stdout)
@@ -46,7 +46,7 @@ class ThemeTests(unittest.TestCase):
         for args in (["--theme"], ["--theme", "#xyz"], ["--theme", "unknown"],
                      ["--theme", "lsd"], ["--theme", "ocean"]):
             with self.subTest(args=args):
-                result = subprocess.run([BINARY, *args], input=b"", capture_output=True)
+                result = subprocess.run([BINARY, *args], input=b"", capture_output=True, check=False)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(b"--theme needs", result.stderr)
                 self.assertEqual(result.stdout, b"")
@@ -56,7 +56,7 @@ class ThemeTests(unittest.TestCase):
         for theme in ("blood", "red", "orange", "yellow", "green", "cyan", "blue",
                       "purple", "magenta", "pink", "white", "black", "#40c9ff"):
             with self.subTest(theme=theme):
-                result = subprocess.run([BINARY, "--theme", theme], input=source, capture_output=True)
+                result = subprocess.run([BINARY, "--theme", theme], input=source, capture_output=True, check=False)
                 self.assertEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, source)
                 self.assertEqual(result.stderr, b"")

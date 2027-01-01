@@ -6,7 +6,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 
@@ -70,7 +69,11 @@ def check(manifest, lock, compiler):
 
 def staged(path):
     result = subprocess.run(
-        ["git", "show", f":{path}"], cwd=ROOT, capture_output=True, text=True
+        ["git", "show", f":{path}"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if result.returncode:
         raise ValueError(f"cannot read staged {path}: {result.stderr.strip()}")

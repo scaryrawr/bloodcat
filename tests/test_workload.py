@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import subprocess
 import sys
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKLOAD = ROOT / ".agents/skills/bloodcat-perf/scripts/workload.py"

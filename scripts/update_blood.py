@@ -31,7 +31,7 @@ TOUCHED = ("package.blood", "package.lock", ".github/blood-compiler.env")
 
 
 def run(command, capture=False):
-    result = subprocess.run(command, cwd=ROOT, capture_output=capture, text=True)
+    result = subprocess.run(command, cwd=ROOT, capture_output=capture, text=True, check=False)
     if result.returncode:
         detail = (result.stderr or result.stdout or "").strip()
         suffix = f": {detail}" if detail else ""

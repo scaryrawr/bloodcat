@@ -4,11 +4,10 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tarfile
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "1.1.0"

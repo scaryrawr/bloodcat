@@ -20,9 +20,11 @@ class ReleaseVersionTests(unittest.TestCase):
             ('version: "../1.2.3"', 'pub const VERSION: str = "../1.2.3"', None),
             ('version: "1.2.3"\nversion: "1.2.3"', 'pub const VERSION: str = "1.2.3"', None),
         ]:
-            with self.subTest(manifest=manifest, source=source, tag=tag):
-                with self.assertRaises(ValueError):
-                    release_version(manifest, source, tag)
+            with (
+                self.subTest(manifest=manifest, source=source, tag=tag),
+                self.assertRaises(ValueError),
+            ):
+                release_version(manifest, source, tag)
 
 
 if __name__ == "__main__":
