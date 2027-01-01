@@ -5,13 +5,12 @@ from __future__ import annotations
 import errno
 import importlib.util
 import os
-from pathlib import Path
 import signal
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -164,9 +163,9 @@ time.sleep(0.3)
             mock.patch.object(
                 pty_bench.os, "waitpid", return_value=(123, 0)
             ) as waitpid,
+            self.assertRaises(PermissionError),
         ):
-            with self.assertRaises(PermissionError):
-                pty_bench._shutdown_child(123, 0)
+            pty_bench._shutdown_child(123, 0)
         self.assertEqual(
             signal_group.call_args_list,
             [mock.call(123, signal.SIGTERM), mock.call(123, signal.SIGKILL)],
@@ -253,9 +252,11 @@ while True:
 """,
             )
             started = time.monotonic()
-            with mock.patch.object(pty_bench, "SHUTDOWN_GRACE_SECONDS", 0.1):
-                with self.assertRaises(TimeoutError):
-                    run_fake(binary, root, timeout=0.1)
+            with (
+                mock.patch.object(pty_bench, "SHUTDOWN_GRACE_SECONDS", 0.1),
+                self.assertRaises(TimeoutError),
+            ):
+                run_fake(binary, root, timeout=0.1)
             self.assertLess(time.monotonic() - started, 2.0)
 
 

@@ -4,12 +4,11 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
 import errno
 import fcntl
 import json
+import math
 import os
-from pathlib import Path
 import pty
 import re
 import select
@@ -19,7 +18,8 @@ import struct
 import sys
 import termios
 import time
-
+from collections.abc import Callable
+from pathlib import Path
 
 ALTERNATE_ENTER = b"\x1b[?1049h"
 ALTERNATE_EXIT = b"\x1b[?1049l"
@@ -116,14 +116,14 @@ def nonnegative_int(value: str) -> int:
 
 def positive_float(value: str) -> float:
     parsed = float(value)
-    if parsed <= 0 or parsed != parsed or parsed == float("inf"):
+    if parsed <= 0 or not math.isfinite(parsed):
         raise argparse.ArgumentTypeError("must be a finite positive number")
     return parsed
 
 
 def nonnegative_float(value: str) -> float:
     parsed = float(value)
-    if parsed < 0 or parsed != parsed or parsed == float("inf"):
+    if parsed < 0 or not math.isfinite(parsed):
         raise argparse.ArgumentTypeError("must be a finite nonnegative number")
     return parsed
 
@@ -173,7 +173,7 @@ def run_once(
                 str(delay),
             ]
             os.execve(str(binary), argv, env)
-        except BaseException:
+        finally:
             os._exit(127)
 
     os.close(ready_read)

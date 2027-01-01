@@ -8,16 +8,16 @@ Uses the README GIF painter and PTY regression harness. No synthetic palette
 swatches: each panel is a complete frame emitted by the compiled binary.
 """
 import importlib.util
-from pathlib import Path
 import shlex
 import sys
+from pathlib import Path
 
 import pyte
 from PIL import Image, ImageDraw
 
 DOCS = Path(__file__).resolve().parent
 sys.path.insert(0, str(DOCS.parent / "tests"))
-from test_interactive import Pipeline, FRAME_END
+from test_interactive import FRAME_END, Pipeline
 
 spec = importlib.util.spec_from_file_location("make_gifs", DOCS / "make-gifs.py")
 gifs = importlib.util.module_from_spec(spec)

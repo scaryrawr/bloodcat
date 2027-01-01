@@ -7,7 +7,6 @@ mode; editor/shell/multiplexer tests are skipped when their programs are absent.
 import errno
 import fcntl
 import os
-from pathlib import Path
 import pty
 import re
 import select
@@ -22,7 +21,7 @@ import termios
 import time
 import unittest
 import uuid
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "bloodcat"
@@ -408,7 +407,7 @@ class InteractiveTests(PtyTests):
         pipe.until(lambda: reports(44, 132), "Neovim fell back to 80x24 at startup")
         for rows, cols in [(31, 98), (55, 150), (24, 80)]:
             pipe.resize(rows, cols)
-            pipe.until(lambda: reports(rows, cols), f"Neovim did not resize to {cols}x{rows}")
+            pipe.until(lambda rows=rows, cols=cols: reports(rows, cols), f"Neovim did not resize to {cols}x{rows}")
         pipe.type(b":q!\r")
         pipe.finish()
         self.assertFalse(pipe.resize_enabled, "resize reports leaked into the shell")
@@ -717,7 +716,7 @@ os.write(1, b'Q')
             b'\x1b]52;c;?\x1b\\',
         ]
         for message in expected:
-            pipe.until(lambda: message in pipe.output, f"OSC not relayed: {message!r}")
+            pipe.until(lambda message=message: message in pipe.output, f"OSC not relayed: {message!r}")
             pipe.type(b'!')
         reply = b'\x1b]52;c;cmVwbHk=\x1b\\'
         pipe.type(reply)
@@ -773,7 +772,7 @@ while os.read(0, 1) != b'q':
         pipe.until(lambda: reports(40, 120), "child did not start at the actual terminal size")
         for rows, cols in [(25, 90), (50, 140), (24, 80)]:
             pipe.resize(rows, cols)
-            pipe.until(lambda: reports(rows, cols), "PTY resize or SIGWINCH did not reach child")
+            pipe.until(lambda rows=rows, cols=cols: reports(rows, cols), "PTY resize or SIGWINCH did not reach child")
         pipe.type(b"q")
         pipe.finish()
 
@@ -855,7 +854,7 @@ assert os.read(0, 1) == b'!'
         for key in (b'X', b'Y', b'V', b'W', b'Z'):
             at = len(pipe.output)
             pipe.type(key)
-            pipe.until(lambda: key in pipe.output[at:], f"missing echo of {key!r}")
+            pipe.until(lambda key=key, at=at: key in pipe.output[at:], f"missing echo of {key!r}")
         self.assertLess(time.monotonic() - start, 0.5)
         pipe.type(b'!')
         pipe.finish()
