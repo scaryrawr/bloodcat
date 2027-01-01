@@ -46,8 +46,11 @@ def main():
     source = cache / f"libghostty-vt-{VERSION}"
     dependencies = cache / f"libghostty-vt-{VERSION}-deps"
     prefix = cache / "install"
+    # The source is extracted inside bloodcat's Git worktree. Explicit versions
+    # keep Ghostty from interpreting bloodcat's release tag as its own tag.
     subprocess.run(
         [zig, "build", "--prefix", str(prefix), "--system", str(dependencies),
+         f"-Dversion-string={VERSION}", f"-Dlib-version-string={VERSION}",
          "-Doptimize=ReleaseFast", "-Dcpu=baseline", "-j4"],
         cwd=source, check=True,
         env={**os.environ, "ZIG_GLOBAL_CACHE_DIR": str(cache / "build-cache")},
