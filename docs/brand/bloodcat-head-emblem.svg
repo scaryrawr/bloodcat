@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">BloodCat head emblem</title>
+  <desc id="desc">An original edgy side-profile cat head on a crimson blood-moon badge, with pointed ears, lightning, and integrated vampire fangs.</desc>
+  <!-- Angular dark badge and blood-red moon -->
+  <path fill="#17131B" d="M256 18 374 50 458 134 494 256 458 378 374 462 256 494 138 462 54 378 18 256 54 134 138 50Z"/>
+  <circle cx="256" cy="256" r="202" fill="#B31232"/>
+
+  <!-- Left-facing cat profile: pointed ear, rounded skull, short muzzle, and cheek tufts -->
+  <path fill="#17131B" d="M84 262
+    L126 238 L164 190 L184 148 L214 82 L252 164
+    C290 154 330 176 354 214
+    C374 244 382 280 382 316
+    L398 292 L388 308 L398 326 L378 340 L368 352
+    L344 380 L306 400 L262 408 L220 400 L184 380
+    L158 354 L132 338 L108 324 L90 304 L86 286 L92 274Z"/>
+
+  <!-- Inner ear and fierce eye -->
+  <path fill="#B31232" d="M188 164 214 116 238 170Z"/>
+  <path fill="#B31232" d="M142 232 214 214 202 248 158 258Z"/>
+
+  <!-- Thunder mark on the back of the head -->
+  <path fill="#E32845" d="M312 194 278 250 298 244 282 286 336 224 314 230Z"/>
+
+  <!-- Nose and mouth cut -->
+  <path fill="#E32845" d="M84 262 116 254 104 274 90 280Z"/>
+  <path fill="#B31232" d="M104 304 184 314 166 334 116 326Z"/>
+
+  <!-- Fang roots overlap the upper jaw so they read as attached -->
+  <path fill="#F4EBE2" d="M132 312 154 320 146 374 136 344Z"/>
+  <path fill="#F4EBE2" d="M172 318 188 324 182 362 174 340Z"/>
+
+  <!-- Single blood drop completes the badge -->
+  <path fill="#B31232" d="M256 428C256 428 238 452 238 466 238 480 246 488 256 488 266 488 274 480 274 466 274 452 256 428 256 428Z"/>
+</svg>

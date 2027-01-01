@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 500 500" role="img" aria-labelledby="title desc">
+  <title id="title">BloodCat 3D Metal repo icon</title>
+  <desc id="desc">A square crop of the BloodCat head emblem with a dark extruded badge and crimson blood-moon details.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#241722"/>
+      <stop offset="100%" stop-color="#0D0B10"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0%" stop-color="#B31232" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#B31232" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bloodFace" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E32845"/>
+      <stop offset="45%" stop-color="#B31232"/>
+      <stop offset="100%" stop-color="#7E0B24"/>
+    </linearGradient>
+    <linearGradient id="boneFace" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFF7E8"/>
+      <stop offset="55%" stop-color="#F4EBE2"/>
+      <stop offset="100%" stop-color="#B9A99A"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="12" stdDeviation="10" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <g id="headEmblem">
+      <path fill="#17131B" d="M256 18 374 50 458 134 494 256 458 378 374 462 256 494 138 462 54 378 18 256 54 134 138 50Z" stroke="#17131B" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="256" cy="256" r="202" fill="#B31232" stroke="#B31232" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <path fill="#17131B" d="M84 262 L126 238 L164 190 L184 148 L214 82 L252 164 C290 154 330 176 354 214 C374 244 382 280 382 316 L398 292 L388 308 L398 326 L378 340 L368 352 L344 380 L306 400 L262 408 L220 400 L184 380 L158 354 L132 338 L108 324 L90 304 L86 286 L92 274Z" stroke="#17131B" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <path fill="#B31232" d="M188 164 214 116 238 170Z" stroke="#B31232" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <path fill="#B31232" d="M142 232 214 214 202 248 158 258Z" stroke="#B31232" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <path fill="#E32845" d="M312 194 278 250 298 244 282 286 336 224 314 230Z" stroke="#E32845" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <path fill="#E32845" d="M84 262 116 254 104 274 90 280Z" stroke="#E32845" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <path fill="#B31232" d="M104 304 184 314 166 334 116 326Z" stroke="#B31232" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <path fill="#F4EBE2" d="M132 312 154 320 146 374 136 344Z" stroke="#F4EBE2" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <path fill="#F4EBE2" d="M172 318 188 324 182 362 174 340Z" stroke="#F4EBE2" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      <path fill="#B31232" d="M256 428C256 428 238 452 238 466 238 480 246 488 256 488 266 488 274 480 274 466 274 452 256 428 256 428Z" stroke="#B31232" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+    <filter id="softBoundary" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="2.5"/>
+    </filter>
+  </defs>
+  <rect width="500" height="500" fill="url(#bg)"/>
+  <ellipse cx="300" cy="250" rx="300" ry="230" fill="url(#glow)"/>
+  <use href="#headEmblem" transform="translate(54 54) scale(0.82)" opacity="0.35"/>
+  <use href="#headEmblem" transform="translate(40 40) scale(0.82)" filter="url(#softBoundary)" opacity="0.35"/>
+  <use href="#headEmblem" transform="translate(40 40) scale(0.82)" filter="url(#shadow)"/>
+</svg>

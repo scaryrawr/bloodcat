@@ -1,5 +1,7 @@
 # bloodcat
 
+![BloodCat 3D Metal lockup](docs/brand/bloodcat-logo-3d.png)
+
 lolcat for motion: pipe any terminal tool through `bloodcat` and the terminal
 fills with a pool of blood that ripples wherever the output moves.
 
